@@ -1,0 +1,830 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Database,
+  Download,
+  Globe,
+  HardDrive,
+  Headphones,
+  Loader2,
+  Mic,
+  RefreshCw,
+  Shield,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  AUDIO_PRESETS,
+  AVATAR_COLORS,
+  DEFAULT_IPFS_GATEWAYS,
+} from '../types/volna';
+import type {
+  AppSettings,
+  AudioPreset,
+  UserProfile,
+} from '../types/volna';
+import {
+  StreamLevelMonitor,
+  createMicStream,
+  listAudioDevices,
+} from '../lib/audio';
+import {
+  exportLocalBackup,
+  getStorageStats,
+  importLocalBackup,
+  wipeAllLocalData,
+} from '../lib/db';
+import { generateIdentityKeyPair } from '../lib/crypto';
+import { formatBytes, testKuboConnection } from '../lib/ipfs';
+
+export type SettingsTab = 'audio' | 'ipfs' | 'profile' | 'storage';
+
+interface SettingsModalProps {
+  initialTab?: SettingsTab;
+  profile: UserProfile;
+  settings: AppSettings;
+  onClose: () => void;
+  onSaveProfile: (profile: UserProfile) => Promise<void>;
+  onSaveSettings: (settings: AppSettings) => Promise<void>;
+  onDataWipedOrRestored: () => Promise<void>;
+}
+
+export function SettingsModal({
+  initialTab = 'audio',
+  profile,
+  settings,
+  onClose,
+  onSaveProfile,
+  onSaveSettings,
+  onDataWipedOrRestored,
+}: SettingsModalProps) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
+  const [name, setName] = useState(profile.name);
+  const [avatarColor, setAvatarColor] = useState(profile.avatarColor);
+  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
+  const [testingMic, setTestingMic] = useState(false);
+  const [micDb, setMicDb] = useState(-100);
+  const [micNorm, setMicNorm] = useState(0);
+  const [kuboState, setKuboState] = useState<{
+    testing: boolean;
+    ok?: boolean;
+    msg?: string;
+  }>({ testing: false });
+  const [storageStats, setStorageStats] = useState<{
+    usageBytes: number;
+    quotaBytes: number;
+    messageCount: number;
+    fileCount: number;
+  } | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmRegen, setConfirmRegen] = useState(false);
+
+  const testStreamRef = useRef<MediaStream | null>(null);
+  const testMonitorRef = useRef<StreamLevelMonitor | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const stopMicTest = () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    testMonitorRef.current?.stop();
+    testMonitorRef.current = null;
+    testStreamRef.current?.getTracks().forEach((t) => t.stop());
+    testStreamRef.current = null;
+    setTestingMic(false);
+    setMicDb(-100);
+    setMicNorm(0);
+  };
+
+  useEffect(() => {
+    void listAudioDevices().then((res) => {
+      setInputs(res.inputs);
+      setOutputs(res.outputs);
+    });
+    void getStorageStats().then(setStorageStats);
+    return () => stopMicTest();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const toggleMicTest = async () => {
+    if (testingMic) {
+      stopMicTest();
+      return;
+    }
+    try {
+      const stream = await createMicStream(draftSettings.audio);
+      const monitor = new StreamLevelMonitor(stream);
+      testStreamRef.current = stream;
+      testMonitorRef.current = monitor;
+      setTestingMic(true);
+      // Refresh device labels after permission grant
+      const devs = await listAudioDevices();
+      setInputs(devs.inputs);
+      setOutputs(devs.outputs);
+
+      const loop = () => {
+        if (!testMonitorRef.current) return;
+        const { db, normalized } = testMonitorRef.current.getDbLevel();
+        setMicDb(db);
+        setMicNorm(normalized);
+        rafRef.current = requestAnimationFrame(loop);
+      };
+      rafRef.current = requestAnimationFrame(loop);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Нет доступа к микрофону.');
+    }
+  };
+
+  const handleSave = async () => {
+    await onSaveSettings(draftSettings);
+    const trimmedName = name.trim() || profile.name;
+    if (trimmedName !== profile.name || avatarColor !== profile.avatarColor) {
+      await onSaveProfile({ ...profile, name: trimmedName, avatarColor });
+    }
+    setStatusMsg('Настройки сохранены локально.');
+    setTimeout(() => setStatusMsg(null), 2200);
+  };
+
+  const handleTestKubo = async () => {
+    setKuboState({ testing: true });
+    const res = await testKuboConnection(draftSettings.ipfs.kuboApiUrl);
+    setKuboState({
+      testing: false,
+      ok: res.ok,
+      msg: res.ok ? `Подключено: Kubo ${res.version || ''}` : res.error,
+    });
+  };
+
+  const handleExportBackup = async () => {
+    const json = await exportLocalBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `volna-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatusMsg('Резервная копия скачана.');
+  };
+
+  const handleImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const res = await importLocalBackup(text);
+      setStatusMsg(
+        `Восстановлено: ${res.groups} групп, ${res.rooms} комнат, ${res.messages} сообщений.`
+      );
+      await onDataWipedOrRestored();
+      const stats = await getStorageStats();
+      setStorageStats(stats);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Ошибка импорта.');
+    }
+  };
+
+  const handleWipeAll = async () => {
+    await wipeAllLocalData();
+    setConfirmWipe(false);
+    await onDataWipedOrRestored();
+    onClose();
+  };
+
+  const handleRegenKeys = async () => {
+    const keys = await generateIdentityKeyPair();
+    await onSaveProfile({
+      ...profile,
+      publicKeyJwk: keys.publicKeyJwk,
+      privateKeyJwk: keys.privateKeyJwk,
+      fingerprint: keys.fingerprint,
+    });
+    setConfirmRegen(false);
+    setStatusMsg('Сгенерирована новая пара ключей ECDH P-256.');
+  };
+
+  const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Mic }> = [
+    { id: 'audio', label: 'Аудио и задержка', icon: Headphones },
+    { id: 'ipfs', label: 'IPFS и файлы', icon: Globe },
+    { id: 'profile', label: 'Профиль и ключи', icon: Shield },
+    { id: 'storage', label: 'Локальная память', icon: Database },
+  ];
+
+  const thresholdPct = Math.max(0, Math.min(100, ((draftSettings.audio.vadThresholdDb + 65) / 65) * 100));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl md:flex-row">
+        {/* Sidebar nav */}
+        <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-white/[0.07] bg-[#0B0E13] p-3 md:w-56 md:flex-col md:border-b-0 md:border-r">
+          <div className="hidden px-2.5 pb-2 text-xs font-semibold text-[#8B95A5] md:block">
+            Настройки
+          </div>
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#1D2430] text-[#E8EDF4]'
+                    : 'text-[#8B95A5] hover:bg-white/[0.04] hover:text-[#E8EDF4]'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Body */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-14 items-center justify-between border-b border-white/[0.07] px-5">
+            <h2 className="text-sm font-semibold text-[#E8EDF4]">
+              {tabs.find((t) => t.id === tab)?.label}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8B95A5] hover:bg-white/[0.06] hover:text-white transition-colors"
+              title="Закрыть"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="volna-scroll flex-1 overflow-y-auto p-5 space-y-5">
+            {statusMsg && (
+              <div className="rounded-lg border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-3 py-2 text-xs text-[#93C5FD]">
+                {statusMsg}
+              </div>
+            )}
+
+            {tab === 'audio' && (
+              <>
+                <section className="space-y-2.5">
+                  <div className="text-xs font-semibold text-[#E8EDF4]">
+                    Профиль качества Opus (48 кГц)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(Object.keys(AUDIO_PRESETS) as AudioPreset[]).map((key) => {
+                      const p = AUDIO_PRESETS[key];
+                      const active = draftSettings.audio.preset === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setDraftSettings((prev) => ({
+                              ...prev,
+                              audio: { ...prev.audio, preset: key },
+                            }))
+                          }
+                          className={`rounded-xl border p-3 text-left transition-colors ${
+                            active
+                              ? 'border-[#3B82F6] bg-[#3B82F6]/10'
+                              : 'border-white/[0.07] bg-[#151A22] hover:bg-[#1A202A]'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold text-[#E8EDF4]">{p.label}</div>
+                          <div className="mt-0.5 text-[11px] text-[#8B95A5]">{p.description}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs text-[#8B95A5]">Микрофон</span>
+                    <select
+                      value={draftSettings.audio.inputDeviceId}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          audio: { ...prev.audio, inputDeviceId: e.target.value },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 text-xs text-[#E8EDF4]"
+                    >
+                      <option value="">По умолчанию</option>
+                      {inputs.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>
+                          {d.label || `Микрофон ${idx + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs text-[#8B95A5]">Вывод звука</span>
+                    <select
+                      value={draftSettings.audio.outputDeviceId}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          audio: { ...prev.audio, outputDeviceId: e.target.value },
+                        }))
+                      }
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 text-xs text-[#E8EDF4]"
+                    >
+                      <option value="">По умолчанию</option>
+                      {outputs.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>
+                          {d.label || `Динамики ${idx + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </section>
+
+                <section className="space-y-2.5 rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[#E8EDF4]">Режим ввода и порог</div>
+                    <div className="flex items-center gap-1 rounded-lg bg-[#0B0E13] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            audio: { ...prev.audio, inputMode: 'vad' },
+                          }))
+                        }
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                          draftSettings.audio.inputMode === 'vad'
+                            ? 'bg-[#1F2735] text-white'
+                            : 'text-[#8B95A5]'
+                        }`}
+                      >
+                        Активация голосом
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            audio: { ...prev.audio, inputMode: 'ptt' },
+                          }))
+                        }
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                          draftSettings.audio.inputMode === 'ptt'
+                            ? 'bg-[#1F2735] text-white'
+                            : 'text-[#8B95A5]'
+                        }`}
+                      >
+                        Рация (PTT)
+                      </button>
+                    </div>
+                  </div>
+
+                  {draftSettings.audio.inputMode === 'ptt' ? (
+                    <div className="flex items-center justify-between pt-1 text-xs">
+                      <span className="text-[#8B95A5]">Клавиша передачи (вне поля ввода)</span>
+                      <select
+                        value={draftSettings.audio.pttKey}
+                        onChange={(e) =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            audio: { ...prev.audio, pttKey: e.target.value },
+                          }))
+                        }
+                        className="rounded-md border border-white/[0.08] bg-[#0B0E13] px-2.5 py-1 font-mono text-xs text-[#E8EDF4]"
+                      >
+                        <option value="Space">Space</option>
+                        <option value="KeyV">V</option>
+                        <option value="KeyB">B</option>
+                        <option value="ControlRight">Right Ctrl</option>
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between text-xs text-[#8B95A5]">
+                        <span>Чувствительность активации</span>
+                        <span className="font-mono text-[#E8EDF4] tabular-nums">
+                          {draftSettings.audio.vadThresholdDb} дБ
+                        </span>
+                      </div>
+                      <div className="relative h-3 w-full overflow-hidden rounded-full bg-[#0B0E13]">
+                        <div
+                          className="absolute inset-y-0 left-0 bg-[#22C55E] origin-left transition-transform duration-75"
+                          style={{ transform: `scaleX(${Math.max(0.01, micNorm)})` }}
+                        />
+                        <div
+                          className="absolute inset-y-0 w-0.5 bg-[#F59E0B]"
+                          style={{ left: `${thresholdPct}%` }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={-60}
+                        max={-15}
+                        step={1}
+                        value={draftSettings.audio.vadThresholdDb}
+                        onChange={(e) =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            audio: { ...prev.audio, vadThresholdDb: Number(e.target.value) },
+                          }))
+                        }
+                        className="volna-range w-full"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void toggleMicTest()}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
+                        testingMic
+                          ? 'border-[#22C55E]/40 bg-[#22C55E]/15 text-[#86EFAC]'
+                          : 'border-white/[0.1] bg-[#1C222D] text-[#E8EDF4] hover:bg-[#252D3B]'
+                      }`}
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      <span>{testingMic ? 'Стоп тест' : 'Проверить микрофон'}</span>
+                    </button>
+                    {testingMic && (
+                      <span className="font-mono text-xs text-[#8B95A5] tabular-nums">
+                        {micDb > -90 ? `${Math.round(micDb)} дБ` : 'Тишина'}
+                      </span>
+                    )}
+                  </div>
+                </section>
+
+                <section className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {(
+                    [
+                      ['echoCancellation', 'Эхоподавление'],
+                      ['noiseSuppression', 'Шумоподавление'],
+                      ['autoGainControl', 'Автоусиление (AGC)'],
+                      ['dtx', 'DTX (экономия в тишине)'],
+                      ['fec', 'FEC (коррекция потерь пакетов)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      key={key}
+                      className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2.5 cursor-pointer hover:bg-[#19202A]"
+                    >
+                      <span className="text-[#D1D8E2]">{label}</span>
+                      <input
+                        type="checkbox"
+                        checked={draftSettings.audio[key]}
+                        onChange={(e) =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            audio: { ...prev.audio, [key]: e.target.checked },
+                          }))
+                        }
+                        className="h-4 w-4 accent-[#3B82F6]"
+                      />
+                    </label>
+                  ))}
+                </section>
+              </>
+            )}
+
+            {tab === 'ipfs' && (
+              <>
+                <section className="space-y-2">
+                  <div className="text-xs font-semibold text-[#E8EDF4]">
+                    Публичный IPFS-шлюз
+                  </div>
+                  <select
+                    value={
+                      DEFAULT_IPFS_GATEWAYS.includes(draftSettings.ipfs.gatewayUrl)
+                        ? draftSettings.ipfs.gatewayUrl
+                        : 'custom'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== 'custom') {
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          ipfs: { ...prev.ipfs, gatewayUrl: e.target.value },
+                        }));
+                      }
+                    }}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 text-xs text-[#E8EDF4]"
+                  >
+                    {DEFAULT_IPFS_GATEWAYS.map((gw) => (
+                      <option key={gw} value={gw}>
+                        {gw}
+                      </option>
+                    ))}
+                    <option value="custom">Свой шлюз</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={draftSettings.ipfs.gatewayUrl}
+                    onChange={(e) =>
+                      setDraftSettings((prev) => ({
+                        ...prev,
+                        ipfs: { ...prev.ipfs, gatewayUrl: e.target.value },
+                      }))
+                    }
+                    placeholder="https://dweb.link/ipfs/"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 font-mono text-xs text-[#E8EDF4]"
+                  />
+                  <p className="text-[11px] leading-relaxed text-[#7D8796]">
+                    Volna вычисляет настоящий CIDv1 (raw SHA-256) прямо в браузере без запуска тяжёлой ноды в оперативной памяти.
+                  </p>
+                </section>
+
+                <section className="space-y-2.5 border-t border-white/[0.06] pt-4">
+                  <div className="text-xs font-semibold text-[#E8EDF4]">
+                    Локальная IPFS-нода Kubo RPC (необязательно)
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={draftSettings.ipfs.kuboApiUrl}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          ipfs: { ...prev.ipfs, kuboApiUrl: e.target.value },
+                        }))
+                      }
+                      placeholder="http://127.0.0.1:5001"
+                      className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 font-mono text-xs text-[#E8EDF4]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleTestKubo()}
+                      disabled={kuboState.testing}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181E27] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] shrink-0"
+                    >
+                      {kuboState.testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>Проверить</span>
+                    </button>
+                  </div>
+                  {kuboState.msg && (
+                    <div
+                      className={`text-xs ${
+                        kuboState.ok ? 'text-[#22C55E]' : 'text-[#F59E0B]'
+                      }`}
+                    >
+                      {kuboState.msg}
+                    </div>
+                  )}
+                  <label className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2.5 text-xs cursor-pointer">
+                    <span className="text-[#D1D8E2]">Автоматически закреплять файлы в Kubo при отправке</span>
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.ipfs.autoPinToKubo}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          ipfs: { ...prev.ipfs, autoPinToKubo: e.target.checked },
+                        }))
+                      }
+                      className="h-4 w-4 accent-[#3B82F6]"
+                    />
+                  </label>
+                </section>
+              </>
+            )}
+
+            {tab === 'profile' && (
+              <>
+                <div className="flex items-center gap-4">
+                  <div
+                    className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl text-xl font-bold text-white"
+                    style={{ backgroundColor: avatarColor }}
+                  >
+                    {(name.trim() || profile.name).slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <label className="block text-xs text-[#8B95A5]">Имя узла</label>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={32}
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 text-sm text-[#E8EDF4]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs text-[#8B95A5]">Цвет аватара</div>
+                  <div className="flex flex-wrap gap-2">
+                    {AVATAR_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setAvatarColor(c)}
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-transform ${
+                          avatarColor === c ? 'ring-2 ring-white scale-105' : 'opacity-80 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: c }}
+                        aria-label={`Цвет ${c}`}
+                      >
+                        {avatarColor === c && <Check className="h-4 w-4 text-white" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <section className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#8B95A5]">Идентификатор узла</span>
+                    <span className="font-mono text-[#E8EDF4]">{profile.peerId}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#8B95A5]">Отпечаток ключа ECDH P-256</span>
+                    <span className="font-mono text-[#22C55E]">{profile.fingerprint}</span>
+                  </div>
+                  <div className="border-t border-white/[0.06] pt-2.5">
+                    {!confirmRegen ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRegen(true)}
+                        className="inline-flex items-center gap-1.5 text-xs text-[#8B95A5] hover:text-white transition-colors"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Перегенерировать ключи шифрования</span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[#F59E0B]">Старые личные ключи будут заменены. Продолжить?</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleRegenKeys()}
+                          className="rounded-md bg-[#F59E0B] px-2.5 py-1 font-medium text-[#111]"
+                        >
+                          Да, обновить
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRegen(false)}
+                          className="rounded-md bg-white/[0.08] px-2.5 py-1 text-[#E8EDF4]"
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {tab === 'storage' && (
+              <>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3">
+                    <div className="text-[11px] text-[#8B95A5]">Занято в браузере</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
+                      {storageStats ? formatBytes(storageStats.usageBytes) : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3">
+                    <div className="text-[11px] text-[#8B95A5]">Сообщений (E2EE)</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
+                      {storageStats ? storageStats.messageCount : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3">
+                    <div className="text-[11px] text-[#8B95A5]">Файлов в кэше</div>
+                    <div className="mt-1 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
+                      {storageStats ? storageStats.fileCount : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5 text-xs cursor-pointer">
+                  <div>
+                    <div className="font-medium text-[#E8EDF4]">
+                      Использовать эфемерный сигналинг для поиска собеседников
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#8B95A5]">
+                      Передаёт только WebRTC-рукопожатия. Сообщения, ключи и файлы идут напрямую P2P.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={draftSettings.useSignalingRelay}
+                    onChange={(e) =>
+                      setDraftSettings((prev) => ({
+                        ...prev,
+                        useSignalingRelay: e.target.checked,
+                      }))
+                    }
+                    className="ml-3 h-4 w-4 shrink-0 accent-[#3B82F6]"
+                  />
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleExportBackup()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181E27] px-3.5 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] transition-colors"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Экспортировать историю (JSON)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181E27] px-3.5 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] transition-colors"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Импортировать копию</span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleImportBackup(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+
+                <div className="border-t border-white/[0.06] pt-4">
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#EF4444]/25 bg-[#EF4444]/5 p-3.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FCA5A5]">
+                        <HardDrive className="h-3.5 w-3.5" />
+                        <span>Очистить все локальные данные</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#9BA5B4]">
+                        Удалит историю, комнаты, кэш файлов и ключи на этом компьютере.
+                      </p>
+                    </div>
+                    {!confirmWipe ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmWipe(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#EF4444]/20 px-3 py-2 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/30 shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Удалить</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleWipeAll()}
+                          className="rounded-lg bg-[#EF4444] px-3 py-1.5 text-xs font-medium text-white"
+                        >
+                          Подтвердить
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmWipe(false)}
+                          className="rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-xs text-[#E8EDF4]"
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] px-5 py-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-4 py-2 text-xs font-medium text-[#8B95A5] hover:text-white transition-colors"
+            >
+              Закрыть
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              className="rounded-lg bg-[#3B82F6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2563EB] transition-colors"
+            >
+              Сохранить
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

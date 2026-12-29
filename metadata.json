@@ -1,0 +1,6 @@
+{
+  "name": "Volna",
+  "description": "Приватный P2P-мессенджер с локальной историей, сквозным шифрованием, голосовыми комнатами и IPFS.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react';
+import { Hash, Link2, Lock, Volume2, X } from 'lucide-react';
+import { AVATAR_COLORS } from '../types/volna';
+import type { RoomKind } from '../types/volna';
+
+export type CreateModalMode = 'group' | 'room' | 'dm' | 'join';
+
+interface CreateModalProps {
+  mode: CreateModalMode;
+  groupName?: string;
+  onClose: () => void;
+  onCreateGroup: (name: string, color: string) => Promise<void>;
+  onCreateRoom: (name: string, kind: RoomKind, topic: string) => Promise<void>;
+  onCreateDm: (name: string, signalCode?: string) => Promise<void>;
+  onJoinByCode: (name: string, signalCode: string, kind: RoomKind) => Promise<void>;
+}
+
+export function CreateModal({
+  mode,
+  groupName,
+  onClose,
+  onCreateGroup,
+  onCreateRoom,
+  onCreateDm,
+  onJoinByCode,
+}: CreateModalProps) {
+  const [activeMode, setActiveMode] = useState<CreateModalMode>(mode);
+  const [name, setName] = useState('');
+  const [topic, setTopic] = useState('');
+  const [signalCode, setSignalCode] = useState('');
+  const [roomKind, setRoomKind] = useState<RoomKind>('text');
+  const [color, setColor] = useState(AVATAR_COLORS[0]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      if (activeMode === 'group') {
+        if (!name.trim()) throw new Error('Введите название группы.');
+        await onCreateGroup(name.trim(), color);
+      } else if (activeMode === 'room') {
+        if (!name.trim()) throw new Error('Введите название комнаты.');
+        await onCreateRoom(name.trim(), roomKind, topic.trim());
+      } else if (activeMode === 'dm') {
+        if (!name.trim()) throw new Error('Введите имя собеседника или название чата.');
+        await onCreateDm(name.trim(), signalCode.trim() || undefined);
+      } else if (activeMode === 'join') {
+        const cleanCode = signalCode.trim();
+        if (cleanCode.length < 3) throw new Error('Введите корректный код комнаты.');
+        await onJoinByCode(name.trim() || cleanCode, cleanCode, roomKind);
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ошибка создания.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl">
+        <div className="flex h-14 items-center justify-between border-b border-white/[0.07] px-5">
+          <h2 className="text-sm font-semibold text-[#E8EDF4]">
+            {activeMode === 'group' && 'Новая группа'}
+            {activeMode === 'room' && `Новая комната${groupName ? ` · ${groupName}` : ''}`}
+            {activeMode === 'dm' && 'Личный P2P-чат'}
+            {activeMode === 'join' && 'Войти по коду комнаты'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8B95A5] hover:bg-white/[0.06] hover:text-white transition-colors"
+            title="Закрыть"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Mode switcher for convenience */}
+        <div className="flex gap-1 border-b border-white/[0.06] bg-[#0B0E13] px-4 py-2 overflow-x-auto">
+          {(
+            [
+              ['room', 'Комната'],
+              ['dm', 'P2P-чат'],
+              ['group', 'Группа'],
+              ['join', 'По коду'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => {
+                setActiveMode(m);
+                setError(null);
+              }}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeMode === m
+                  ? 'bg-[#1D2430] text-[#E8EDF4]'
+                  : 'text-[#8B95A5] hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
+          {error && (
+            <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+              {error}
+            </div>
+          )}
+
+          {(activeMode === 'room' || activeMode === 'join') && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRoomKind('text')}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                  roomKind === 'text'
+                    ? 'border-[#3B82F6] bg-[#3B82F6]/10 text-[#E8EDF4]'
+                    : 'border-white/[0.07] bg-[#151A22] text-[#8B95A5]'
+                }`}
+              >
+                <Hash className="h-4 w-4 shrink-0" />
+                <span>Текстовая</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomKind('voice')}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                  roomKind === 'voice'
+                    ? 'border-[#22C55E] bg-[#22C55E]/10 text-[#E8EDF4]'
+                    : 'border-white/[0.07] bg-[#151A22] text-[#8B95A5]'
+                }`}
+              >
+                <Volume2 className="h-4 w-4 shrink-0" />
+                <span>Голосовая</span>
+              </button>
+            </div>
+          )}
+
+          <label className="block space-y-1.5">
+            <span className="text-xs text-[#8B95A5]">
+              {activeMode === 'group' && 'Название группы'}
+              {activeMode === 'room' && 'Название комнаты'}
+              {activeMode === 'dm' && 'Имя собеседника'}
+              {activeMode === 'join' && 'Локальное название (необязательно)'}
+            </span>
+            <input
+              type="text"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={40}
+              placeholder={
+                activeMode === 'group'
+                  ? 'Команда проекта'
+                  : activeMode === 'room'
+                    ? roomKind === 'voice'
+                      ? 'Созвон'
+                      : 'обсуждение'
+                    : activeMode === 'dm'
+                      ? 'Алексей'
+                      : 'Общая комната'
+              }
+              className="w-full rounded-lg border border-white/[0.09] bg-[#0B0E13] px-3 py-2.5 text-sm text-[#E8EDF4] placeholder:text-[#556070]"
+            />
+          </label>
+
+          {activeMode === 'room' && (
+            <label className="block space-y-1.5">
+              <span className="text-xs text-[#8B95A5]">Описание (необязательно)</span>
+              <input
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                maxLength={90}
+                placeholder="Короткая тема комнаты"
+                className="w-full rounded-lg border border-white/[0.09] bg-[#0B0E13] px-3 py-2 text-xs text-[#E8EDF4] placeholder:text-[#556070]"
+              />
+            </label>
+          )}
+
+          {activeMode === 'group' && (
+            <div className="space-y-2">
+              <span className="block text-xs text-[#8B95A5]">Цвет значка</span>
+              <div className="flex flex-wrap gap-2">
+                {AVATAR_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setColor(c)}
+                    className={`h-7 w-7 rounded-lg ${color === c ? 'ring-2 ring-white' : 'opacity-75 hover:opacity-100'}`}
+                    style={{ backgroundColor: c }}
+                    aria-label={`Цвет ${c}`}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(activeMode === 'dm' || activeMode === 'join') && (
+            <label className="block space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#8B95A5]">
+                <Link2 className="h-3.5 w-3.5" />
+                {activeMode === 'dm'
+                  ? 'Общий код P2P (необязательно — создастся автоматически)'
+                  : 'Код комнаты (например volna-ab12cd-gen)'}
+              </span>
+              <input
+                type="text"
+                value={signalCode}
+                onChange={(e) => setSignalCode(e.target.value)}
+                placeholder="volna-xxxxxx"
+                className="w-full rounded-lg border border-white/[0.09] bg-[#0B0E13] px-3 py-2 font-mono text-xs text-[#E8EDF4] placeholder:text-[#556070]"
+              />
+            </label>
+          )}
+
+          <div className="flex items-center gap-2 rounded-lg bg-[#151A22] px-3 py-2 text-[11px] text-[#8B95A5]">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[#22C55E]" />
+            <span>
+              Все сообщения шифруются локально (AES-GCM 256) и сохраняются только на вашем устройстве.
+            </span>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-4 py-2 text-xs font-medium text-[#8B95A5] hover:text-white transition-colors"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-[#3B82F6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2563EB] disabled:opacity-50 transition-colors"
+            >
+              {activeMode === 'join' ? 'Войти' : 'Создать'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
