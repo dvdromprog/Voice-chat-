@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="gs-neon" x1="66" y1="150" x2="452" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.52" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#C026D3"/>
+    </linearGradient>
+    <linearGradient id="gs-edge" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#6366F1" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#C026D3" stop-opacity="0.55"/>
+    </linearGradient>
+    <radialGradient id="gs-bg" cx="0.32" cy="0.28" r="1.05">
+      <stop offset="0" stop-color="#151C33"/>
+      <stop offset="0.55" stop-color="#0D1122"/>
+      <stop offset="1" stop-color="#090C18"/>
+    </radialGradient>
+    <filter id="gs-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="gs-clip">
+      <path d="M68 40 H356 Q368 40 376.5 48.5 L463.5 135.5 Q472 144 472 156 V444 Q472 472 444 472 H68 Q40 472 40 444 V68 Q40 40 68 40 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Chamfered badge -->
+  <path d="M68 40 H356 Q368 40 376.5 48.5 L463.5 135.5 Q472 144 472 156 V444 Q472 472 444 472 H68 Q40 472 40 444 V68 Q40 40 68 40 Z" fill="url(#gs-bg)"/>
+  <g clip-path="url(#gs-clip)">
+    <path d="M40 330 L472 110 L472 150 L40 370 Z" fill="#FFFFFF" opacity="0.025"/>
+    <path d="M40 396 L472 176 L472 190 L40 410 Z" fill="#FFFFFF" opacity="0.02"/>
+  </g>
+  <path d="M68 40 H356 Q368 40 376.5 48.5 L463.5 135.5 Q472 144 472 156 V444 Q472 472 444 472 H68 Q40 472 40 444 V68 Q40 40 68 40 Z" stroke="url(#gs-edge)" stroke-width="3"/>
+
+  <!-- Neon glow layer -->
+  <g filter="url(#gs-glow)" opacity="0.55" stroke="url(#gs-neon)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M292 186 L252 165 L140 165 L84 262 L140 359 L252 359 L292 338 L292 274 L226 274" stroke-width="36"/>
+    <path d="M430 165 L366 268 L420 268 L356 371" stroke-width="36"/>
+  </g>
+
+  <!-- G: angular hex ring -->
+  <path d="M292 186 L252 165 L140 165 L84 262 L140 359 L252 359 L292 338 L292 274 L226 274" stroke="url(#gs-neon)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- S: bolt -->
+  <path d="M430 165 L366 268 L420 268 L356 371" stroke="url(#gs-neon)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Broadcast waves toward the chamfer -->
+  <path d="M378 104 A24 24 0 0 1 402 128" stroke="url(#gs-neon)" stroke-width="12" stroke-linecap="round"/>
+  <path d="M378 84 A44 44 0 0 1 422 128" stroke="url(#gs-neon)" stroke-width="12" stroke-linecap="round" opacity="0.75"/>
+</svg>
