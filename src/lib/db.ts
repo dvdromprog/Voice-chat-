@@ -119,6 +119,8 @@ export async function loadSettings(): Promise<AppSettings> {
     iceServers: stored.iceServers?.length
       ? stored.iceServers
       : DEFAULT_SETTINGS.iceServers,
+    signalServerUrl: stored.signalServerUrl ?? DEFAULT_SETTINGS.signalServerUrl,
+    updates: { ...DEFAULT_SETTINGS.updates, ...(stored.updates || {}) },
   };
 }
 
@@ -326,7 +328,7 @@ export async function importLocalBackup(jsonText: string): Promise<{
     messages?: StoredMessageRecord[];
   };
   if (parsed.format !== 'volna-local-backup-v1') {
-    throw new Error('Неверный формат резервной копии Volna.');
+    throw new Error('Неверный формат резервной копии Gamers Speak.');
   }
   const db = await openDB();
   const tx = db.transaction(['kv', 'groups', 'rooms', 'messages'], 'readwrite');
@@ -422,7 +424,7 @@ export async function ensureInitialWorkspace(profile: UserProfile): Promise<{
       id: generateShortId('msg', 10),
       roomId: generalRoom.id,
       senderId: 'system',
-      senderName: 'Volna',
+      senderName: 'Gamers Speak',
       senderColor: '#3B82F6',
       senderFingerprint: profile.fingerprint,
       timestamp: Date.now(),
