@@ -129,11 +129,18 @@ export interface IpfsSettings {
   preferIpfsOverThresholdBytes: number; // Files larger than this suggest IPFS
 }
 
+export interface UpdateSettings {
+  autoCheck: boolean;
+  githubToken: string; // Optional PAT for private-repo release checks; stored only on this device
+}
+
 export interface AppSettings {
   audio: AudioSettings;
   ipfs: IpfsSettings;
   useSignalingRelay: boolean;
   iceServers: string[];
+  signalServerUrl: string; // Empty = same origin (web); native apps need an explicit wss:// address
+  updates: UpdateSettings;
 }
 
 export interface ManualOfferPayload {
@@ -235,4 +242,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   useSignalingRelay: true,
   iceServers: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
+  signalServerUrl: '',
+  updates: {
+    autoCheck: true,
+    githubToken: '',
+  },
 };
