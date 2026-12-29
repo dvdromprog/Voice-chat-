@@ -4,8 +4,17 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+const pkg = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+) as {version: string};
+
 export default defineConfig(() => {
   return {
+    // Relative base so the same build works from file-based shells (Tauri) and any subpath.
+    base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -38,6 +47,10 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+    },
+    build: {
+      target: 'es2022',
+      reportCompressedSize: false,
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
