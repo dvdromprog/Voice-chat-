@@ -596,6 +596,31 @@ export class VolnaP2PEngine {
       slot.presence.connectionState = 'connected';
       this.sendPresenceToSlot(slot);
       this.emitPeersForRoom(slot.roomSignalCode);
+      // Host mode: introduce the newcomer to everyone already in the room
+      if (this.isHostOf(slot.roomSignalCode) && slot.dataChannel) {
+        for (const other of this.peers.values()) {
+          if (
+            other.roomSignalCode === slot.roomSignalCode &&
+            other.peerId !== slot.peerId &&
+            other.dataChannel?.readyState === 'open'
+          ) {
+            const p = other.presence;
+            slot.dataChannel.send(
+              JSON.stringify({
+                kind: 'presence',
+                peerId: p.peerId,
+                name: p.name,
+                avatarColor: p.avatarColor,
+                fingerprint: p.fingerprint ?? '',
+                publicKeyJwk: p.publicKeyJwk ?? ({} as JsonWebKey),
+                inVoice: p.inVoice ?? false,
+                muted: p.muted ?? false,
+                speaking: p.speaking ?? false,
+              } satisfies WirePresence)
+            );
+          }
+        }
+      }
       if (ch.label === 'volna-msg') {
         // Request minimal catch-up hint from peer
         ch.send(
