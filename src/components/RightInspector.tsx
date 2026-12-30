@@ -20,6 +20,7 @@ import type {
   UserProfile,
 } from '../types/volna';
 import { buildIpfsGatewayUrl, extractIpfsCid, formatBytes } from '../lib/ipfs';
+import { buildInviteLink } from '../lib/invite';
 
 interface RightInspectorProps {
   tab: 'p2p' | 'files';
@@ -31,6 +32,7 @@ interface RightInspectorProps {
   messages: ChatMessage[];
   signalingState: 'connected' | 'local-only' | 'connecting';
   ipfsSettings: IpfsSettings;
+  signalServerUrl: string;
   onCreateOffer: (room: Room) => Promise<{ inviteCode: string; tempPeerId: string }>;
   onAcceptOffer: (
     inviteCode: string,
@@ -50,6 +52,7 @@ export function RightInspector({
   messages,
   signalingState,
   ipfsSettings,
+  signalServerUrl,
   onCreateOffer,
   onAcceptOffer,
   onApplyAnswer,
@@ -192,7 +195,7 @@ export function RightInspector({
         </button>
       </div>
 
-      <div className="volna-scroll flex-1 overflow-y-auto p-4 space-y-5">
+      <div className="volna-scroll min-h-0 flex-1 overflow-y-auto p-4 space-y-5">
         {notice && (
           <div
             className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${
@@ -298,9 +301,29 @@ export function RightInspector({
                   )}
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void copyText('invite-link', buildInviteLink(room.signalCode, room.kind, signalServerUrl))
+                }
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#3B82F6]/40 bg-[#3B82F6]/15 px-3 py-2 text-xs font-medium text-[#93C5FD] hover:bg-[#3B82F6]/25 transition-colors"
+              >
+                {copiedId === 'invite-link' ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#22C55E]" />
+                    <span>Ссылка скопирована</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>Скопировать ссылку-приглашение</span>
+                  </>
+                )}
+              </button>
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
-                Откройте Gamers Speak в другой вкладке или на другом ПК, нажмите «+» → «Войти по коду» и
-                вставьте этот код. История не проходит через сервер.
+                Отправьте ссылку собеседнику — она откроет приложение и сразу подключит к комнате.
+                Нужен доступный сигналинг-сервер (Настройки → «Сервер и обновления») или одна локальная сеть.
+                История не проходит через сервер.
               </p>
             </section>
 

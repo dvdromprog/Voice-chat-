@@ -299,7 +299,7 @@ export function SettingsModal({
             </button>
           </div>
 
-          <div className="volna-scroll flex-1 overflow-y-auto p-5 space-y-5">
+          <div className="volna-scroll min-h-0 flex-1 overflow-y-auto p-5 space-y-5">
             {statusMsg && (
               <div className="rounded-lg border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-3 py-2 text-xs text-[#93C5FD]">
                 {statusMsg}

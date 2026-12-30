@@ -205,7 +205,7 @@ export function VoiceStage({
         )}
 
         {/* Participant tiles */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="volna-scroll grid max-h-[46vh] grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
           {/* Self tile */}
           <div
             className={`flex flex-col items-center justify-center rounded-xl border p-4 transition-colors ${

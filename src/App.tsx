@@ -64,6 +64,7 @@ import {
 } from './lib/ipfs';
 import { StreamLevelMonitor, createMicStream } from './lib/audio';
 import { VolnaP2PEngine } from './lib/p2p';
+import { parseInviteHash, clearInviteHash } from './lib/invite';
 import { MessageAttachment } from './components/MessageAttachment';
 import { VoiceStage } from './components/VoiceStage';
 import type { SettingsTab } from './components/SettingsModal';
@@ -765,6 +766,16 @@ export default function App() {
     showToast(`Подключена P2P-комната: ${signalCode}`);
   };
 
+  // Auto-join from an invite link (#join=CODE&kind=voice)
+  useEffect(() => {
+    if (!ready) return;
+    const invite = parseInviteHash();
+    if (!invite) return;
+    clearInviteHash();
+    void handleJoinByCode(invite.code, invite.code, invite.kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   const handleDeleteCurrentRoom = async () => {
     if (!activeRoom) return;
     if (voiceRoomId === activeRoom.id) handleLeaveVoice();
@@ -862,7 +873,7 @@ export default function App() {
 
   return (
     <div
-      className="flex h-screen w-screen overflow-hidden bg-[#0E1116] text-[#E8EDF4]"
+      className="app-shell flex w-screen overflow-hidden bg-[#0E1116] text-[#E8EDF4]"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -1027,7 +1038,7 @@ export default function App() {
           </div>
 
           {/* List */}
-          <div className="volna-scroll flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
+          <div className="volna-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
             {sidebarView === 'rooms' ? (
               <>
                 {groupRooms
@@ -1260,7 +1271,7 @@ export default function App() {
       </div>
 
       {/* Column 3: Main Workspace */}
-      <main className="relative flex min-w-0 flex-1 flex-col bg-[#0E1116]">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#0E1116]">
         {/* Drop Overlay */}
         {dragActive && (
           <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-[#3B82F6] bg-[#0B0E13]/85 backdrop-blur-sm">
@@ -1387,7 +1398,7 @@ export default function App() {
         )}
 
         {/* Messages area */}
-        <div className="volna-scroll flex-1 overflow-y-auto px-4 sm:px-6 py-4">
+        <div className="volna-scroll min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 py-4">
           {!activeRoom ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <p className="text-sm text-[#8B95A5]">Создайте группу, комнату или личный P2P-чат.</p>
@@ -1665,6 +1676,7 @@ export default function App() {
             messages={messages}
             signalingState={signalingState}
             ipfsSettings={settings.ipfs}
+            signalServerUrl={settings.signalServerUrl}
             onCreateOffer={handleManualCreateOffer}
             onAcceptOffer={handleManualAcceptOffer}
             onApplyAnswer={handleManualApplyAnswer}
@@ -1693,6 +1705,7 @@ export default function App() {
             messages={messages}
             signalingState={signalingState}
             ipfsSettings={settings.ipfs}
+            signalServerUrl={settings.signalServerUrl}
             onCreateOffer={handleManualCreateOffer}
             onAcceptOffer={handleManualAcceptOffer}
             onApplyAnswer={handleManualApplyAnswer}

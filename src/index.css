@@ -120,3 +120,9 @@ input[type="range"].volna-range::-moz-range-thumb {
   border: 2px solid #3b82f6;
   cursor: pointer;
 }
+
+/* Full-height app shell that respects mobile dynamic toolbars */
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}

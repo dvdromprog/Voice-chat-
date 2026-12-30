@@ -76,7 +76,7 @@ export function CreateModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl">
+      <div className="volna-scroll max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl">
         <div className="flex h-14 items-center justify-between border-b border-white/[0.07] px-5">
           <h2 className="text-sm font-semibold text-[#E8EDF4]">
             {activeMode === 'group' && 'Новая группа'}
