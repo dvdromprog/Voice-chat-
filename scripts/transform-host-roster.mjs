@@ -30,9 +30,9 @@ const newStr = `    ch.onopen = () => {
                 avatarColor: p.avatarColor,
                 fingerprint: p.fingerprint ?? '',
                 publicKeyJwk: p.publicKeyJwk ?? ({} as JsonWebKey),
-                inVoice: p.inVoice,
-                muted: p.muted,
-                speaking: p.speaking,
+                inVoice: p.inVoice ?? false,
+                muted: p.muted ?? false,
+                speaking: p.speaking ?? false,
               } satisfies WirePresence)
             );
           }
