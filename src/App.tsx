@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FolderOpen,
   Globe,
@@ -66,11 +66,18 @@ import { StreamLevelMonitor, createMicStream } from './lib/audio';
 import { VolnaP2PEngine } from './lib/p2p';
 import { MessageAttachment } from './components/MessageAttachment';
 import { VoiceStage } from './components/VoiceStage';
-import { RightInspector } from './components/RightInspector';
-import { SettingsModal } from './components/SettingsModal';
 import type { SettingsTab } from './components/SettingsModal';
-import { CreateModal } from './components/CreateModal';
 import type { CreateModalMode } from './components/CreateModal';
+
+const RightInspector = lazy(() =>
+  import('./components/RightInspector').then((m) => ({ default: m.RightInspector }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const CreateModal = lazy(() =>
+  import('./components/CreateModal').then((m) => ({ default: m.CreateModal }))
+);
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('ru-RU', {
@@ -875,7 +882,7 @@ export default function App() {
       >
         {/* Column 1: Group Rail */}
         <nav className="flex h-full w-[60px] shrink-0 flex-col items-center border-r border-white/[0.06] bg-[#080A0E] py-3 gap-2.5">
-          {/* Volna Brand Mark */}
+          {/* GS Brand Mark */}
           <button
             type="button"
             onClick={() => {
@@ -883,17 +890,13 @@ export default function App() {
               if (groups[0]) setActiveGroupId(groups[0].id);
             }}
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#151B24] text-[#3B82F6] hover:bg-[#1C2430] transition-colors"
-            title="Volna — локальный P2P-мессенджер"
+            title="Gamers Speak — приватный P2P-голос и чат"
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M3 12c2.5-5 4.5-5 7 0s4.5 5 7 0 2.5-2.5 4-2.5"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <img
+              src={import.meta.env.BASE_URL + 'logo.svg'}
+              alt="GS"
+              className="h-7 w-7"
+            />
           </button>
 
           <div className="h-px w-7 bg-white/[0.08]" />
@@ -969,7 +972,7 @@ export default function App() {
           {/* Header */}
           <div className="flex h-[52px] items-center justify-between border-b border-white/[0.06] px-3.5">
             <h1 className="truncate text-sm font-semibold text-[#E8EDF4]">
-              {sidebarView === 'dms' ? 'Личные P2P' : activeGroup?.name || 'Volna'}
+              {sidebarView === 'dms' ? 'Личные P2P' : activeGroup?.name || 'Gamers Speak'}
             </h1>
             <button
               type="button"
@@ -1637,6 +1640,7 @@ export default function App() {
       {/* Column 4: Optional Right Inspector */}
       {activeRoom && inspectorTab && (
         <div className="hidden lg:flex h-full">
+          <Suspense fallback={null}>
           <RightInspector
             tab={inspectorTab}
             onTabChange={setInspectorTab}
@@ -1652,6 +1656,7 @@ export default function App() {
             onApplyAnswer={handleManualApplyAnswer}
             onFetchIpfsCid={handleFetchIpfsCid}
           />
+          </Suspense>
         </div>
       )}
 
@@ -1663,6 +1668,7 @@ export default function App() {
             if (e.target === e.currentTarget) setInspectorTab(null);
           }}
         >
+          <Suspense fallback={null}>
           <RightInspector
             tab={inspectorTab}
             onTabChange={setInspectorTab}
@@ -1678,11 +1684,13 @@ export default function App() {
             onApplyAnswer={handleManualApplyAnswer}
             onFetchIpfsCid={handleFetchIpfsCid}
           />
+          </Suspense>
         </div>
       )}
 
       {/* Modals */}
       {settingsOpen && (
+        <Suspense fallback={null}>
         <SettingsModal
           initialTab={settingsOpen}
           profile={profile}
@@ -1703,9 +1711,11 @@ export default function App() {
             await bootstrap();
           }}
         />
+        </Suspense>
       )}
 
       {createMode && (
+        <Suspense fallback={null}>
         <CreateModal
           mode={createMode}
           groupName={activeGroup?.name}
@@ -1715,6 +1725,7 @@ export default function App() {
           onCreateDm={handleCreateDm}
           onJoinByCode={handleJoinByCode}
         />
+        </Suspense>
       )}
     </div>
   );

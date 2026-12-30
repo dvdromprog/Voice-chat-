@@ -182,12 +182,20 @@ export class VolnaP2PEngine {
 
   updateSettings(settings: AppSettings): void {
     const prevRelay = this.settings.useSignalingRelay;
+    const prevSignalUrl = this.settings.signalServerUrl;
     this.settings = settings;
     if (settings.useSignalingRelay && !prevRelay) {
       this.connectWebSocket();
     } else if (!settings.useSignalingRelay && prevRelay) {
       this.disconnectWebSocket();
       this.callbacks.onSignalingState('local-only');
+    } else if (
+      settings.useSignalingRelay &&
+      prevRelay &&
+      settings.signalServerUrl !== prevSignalUrl
+    ) {
+      this.disconnectWebSocket();
+      this.connectWebSocket();
     }
     // Update output sink device on existing remote players
     for (const slot of this.peers.values()) {
@@ -246,14 +254,37 @@ export class VolnaP2PEngine {
     };
   }
 
+  private resolveSignalUrl(): string | null {
+    const configured = this.settings.signalServerUrl.trim();
+    if (configured) {
+      try {
+        const u = new URL(configured);
+        u.protocol = u.protocol === 'https:' || u.protocol === 'wss:' ? 'wss:' : 'ws:';
+        u.pathname = '/ws/signal';
+        u.search = '';
+        u.hash = '';
+        return u.toString();
+      } catch {
+        return null;
+      }
+    }
+    // Same-origin fallback only makes sense when served over http(s) by server.ts
+    if (!/^https?:$/.test(window.location.protocol)) return null;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + window.location.host + '/ws/signal';
+  }
+
   private connectWebSocket(): void {
     if (this.disposed) return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
+    const url = this.resolveSignalUrl();
+    if (!url) {
+      this.callbacks.onSignalingState('local-only');
+      return;
+    }
     this.callbacks.onSignalingState('connecting');
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws/signal`;
     try {
       const ws = new WebSocket(url);
       this.ws = ws;
@@ -309,6 +340,7 @@ export class VolnaP2PEngine {
       };
 
       ws.onclose = () => {
+        if (this.ws !== ws) return;
         this.ws = null;
         if (!this.disposed && this.settings.useSignalingRelay) {
           this.callbacks.onSignalingState('local-only');
@@ -330,8 +362,17 @@ export class VolnaP2PEngine {
       this.wsReconnectTimer = null;
     }
     if (this.ws) {
-      this.ws.close();
+      const ws = this.ws;
       this.ws = null;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      try {
+        ws.close();
+      } catch {
+        // socket may already be closing
+      }
     }
   }
 
