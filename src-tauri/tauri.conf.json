@@ -29,7 +29,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "appimage", "deb"],
-    "category": "Social",
+    "category": "Social Networking",
     "shortDescription": "Gamers Speak (GS) — приватный P2P-голос и чат",
     "longDescription": "Gamers Speak (GS) — приватный P2P-мессенджер для геймеров: локальная история, сквозное шифрование AES-GCM 256, голосовые комнаты Opus 48 кГц и IPFS.",
     "icon": [
