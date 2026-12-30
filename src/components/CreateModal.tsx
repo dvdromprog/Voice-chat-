@@ -10,7 +10,7 @@ interface CreateModalProps {
   groupName?: string;
   onClose: () => void;
   onCreateGroup: (name: string, color: string) => Promise<void>;
-  onCreateRoom: (name: string, kind: RoomKind, topic: string) => Promise<void>;
+  onCreateRoom: (name: string, kind: RoomKind, topic: string, hostMode?: boolean) => Promise<void>;
   onCreateDm: (name: string, signalCode?: string) => Promise<void>;
   onJoinByCode: (name: string, signalCode: string, kind: RoomKind) => Promise<void>;
 }
@@ -29,6 +29,7 @@ export function CreateModal({
   const [topic, setTopic] = useState('');
   const [signalCode, setSignalCode] = useState('');
   const [roomKind, setRoomKind] = useState<RoomKind>('text');
+  const [hostMode, setHostMode] = useState(false);
   const [color, setColor] = useState(AVATAR_COLORS[0]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ export function CreateModal({
         await onCreateGroup(name.trim(), color);
       } else if (activeMode === 'room') {
         if (!name.trim()) throw new Error('Введите название комнаты.');
-        await onCreateRoom(name.trim(), roomKind, topic.trim());
+        await onCreateRoom(name.trim(), roomKind, topic.trim(), hostMode);
       } else if (activeMode === 'dm') {
         if (!name.trim()) throw new Error('Введите имя собеседника или название чата.');
         await onCreateDm(name.trim(), signalCode.trim() || undefined);
@@ -155,6 +156,23 @@ export function CreateModal({
                 <span>Голосовая</span>
               </button>
             </div>
+          )}
+
+          {activeMode === 'room' && roomKind === 'voice' && (
+            <label className="flex items-start gap-2.5 rounded-xl border border-white/[0.07] bg-[#151A22] px-3 py-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hostMode}
+                onChange={(e) => setHostMode(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#22C55E]"
+              />
+              <span className="text-[11px] leading-relaxed text-[#D1D8E2]">
+                <span className="font-semibold text-[#E8EDF4]">Хост-режим (до 10 человек, без сервера)</span>
+                <br />
+                Вы ретранслируете голос участников. Новичку нужен один код приглашения от вас —
+                остальные подключаются через вас.
+              </span>
+            </label>
           )}
 
           <label className="block space-y-1.5">

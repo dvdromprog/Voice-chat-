@@ -134,6 +134,12 @@ export function VoiceStage({
             </h2>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#8B95A5]">
               <span>{preset.label}</span>
+              {room.hostMode && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#22C55E]">Хост-режим</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>{audioSettings.inputMode === 'ptt' ? `Рация (${audioSettings.pttKey})` : 'Голосовая активация'}</span>
               {audioSettings.dtx && (
@@ -280,8 +286,9 @@ export function VoiceStage({
                 </div>
                 <div className="mt-0.5 text-xs text-[#8B95A5]">
                   {peer.inVoice ? (peer.speaking ? 'Говорит' : 'В голосе') : 'В чате P2P'}
+                  {peer.virtual ? ' · через хоста' : ''}
                 </div>
-                {peer.inVoice && (
+                {peer.inVoice && !peer.virtual && (
                   <div className="mt-2.5 flex w-full max-w-[160px] items-center gap-2">
                     <button
                       type="button"

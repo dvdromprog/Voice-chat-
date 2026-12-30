@@ -41,6 +41,8 @@ export interface Room {
   createdAt: number;
   lastActivityAt: number;
   unreadCount: number;
+  hostMode?: boolean;
+  hostPeerId?: string;
 }
 
 export interface EncryptedBlob {
@@ -97,6 +99,7 @@ export interface PeerPresence {
   speaking?: boolean;
   muted?: boolean;
   volume?: number; // 0..2
+  virtual?: boolean; // relayed via host, no direct PC
 }
 
 export interface AudioStats {
@@ -155,6 +158,7 @@ export interface ManualOfferPayload {
   roomName?: string;
   signalCode?: string;
   roomKeyJwk?: JsonWebKey;
+  hostMode?: boolean;
 }
 
 export const AVATAR_COLORS = [

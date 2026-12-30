@@ -299,7 +299,7 @@ export function RightInspector({
                 </button>
               </div>
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
-                Откройте Volna в другой вкладке или на другом ПК, нажмите «+» → «Войти по коду» и
+                Откройте Gamers Speak в другой вкладке или на другом ПК, нажмите «+» → «Войти по коду» и
                 вставьте этот код. История не проходит через сервер.
               </p>
             </section>
@@ -359,6 +359,13 @@ export function RightInspector({
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
                 Если нужно соединиться напрямую без сигналинг-сервера, обменяйтесь кодами через любой мессенджер.
               </p>
+              {room.hostMode && (
+                <div className="rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/10 px-3 py-2 text-[11px] leading-relaxed text-[#86EFAC]">
+                  {room.hostPeerId
+                    ? 'Хост-режим: вы подключены через создателя комнаты. Голос остальных участников ретранслируется хостом.'
+                    : 'Хост-режим: вы — хост. Создайте код приглашения для каждого участника (до 10). Голос и чат идут через вас.'}
+                </div>
+              )}
 
               <button
                 type="button"

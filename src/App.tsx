@@ -289,6 +289,11 @@ export default function App() {
 
     engineRef.current = engine;
     engine.syncRoomSubscriptions(roomsRef.current);
+    for (const r of roomsRef.current) {
+      if (r.hostMode) {
+        engine.setRoomHostMode(r.signalCode, !r.hostPeerId, r.hostPeerId);
+      }
+    }
 
     return () => {
       engine.dispose();
@@ -674,7 +679,7 @@ export default function App() {
     setSidebarView('rooms');
   };
 
-  const handleCreateRoom = async (name: string, kind: RoomKind, topic: string) => {
+  const handleCreateRoom = async (name: string, kind: RoomKind, topic: string, hostMode = false) => {
     if (!activeGroup) return;
     const signalCode = `${activeGroup.inviteCode}-${generateShortId('', 5)}`;
     const keys = await deriveRoomKeyFromSignalCode(signalCode);
@@ -690,8 +695,12 @@ export default function App() {
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
       unreadCount: 0,
+      hostMode: hostMode && kind === 'voice' ? true : undefined,
     };
     await saveRoom(room);
+    if (room.hostMode) {
+      engineRef.current?.setRoomHostMode(signalCode, true);
+    }
     setRooms((prev) => [...prev, room]);
     setActiveRoomId(room.id);
     setSidebarView('rooms');
@@ -810,6 +819,11 @@ export default function App() {
         aesKeyJwk: res.remote.roomKeyJwk,
         keyFingerprint: fp,
       };
+      await saveRoom(updated);
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    }
+    if (res.remote.hostMode) {
+      const updated: Room = { ...room, hostMode: true, hostPeerId: res.remote.peerId };
       await saveRoom(updated);
       setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
     }

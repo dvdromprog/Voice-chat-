@@ -23,6 +23,7 @@ import {
   tuneOpusSdp,
 } from './audio';
 import type { PrevAudioByteSample } from './audio';
+import { HostMixer } from './host-mixer';
 
 const FILE_CHUNK_SIZE = 16 * 1024; // 16KB encrypted chunks keep RAM low & prevent SCTP stalls
 
@@ -156,6 +157,9 @@ export class VolnaP2PEngine {
   private seenMessageIds = new Set<string>();
   private statsTimer: number | null = null;
   private disposed = false;
+  private hostRooms = new Map<string, { isHost: boolean; hostPeerId?: string }>();
+  private roster = new Map<string, Map<string, PeerPresence>>();
+  private hostMixer: HostMixer | null = null;
 
   constructor(
     profile: UserProfile,
@@ -173,6 +177,20 @@ export class VolnaP2PEngine {
       this.callbacks.onSignalingState('local-only');
     }
     this.startStatsLoop();
+  }
+
+  setRoomHostMode(roomSignalCode: string, isHost: boolean, hostPeerId?: string): void {
+    this.hostRooms.set(roomSignalCode, { isHost, hostPeerId });
+    if (isHost && !this.hostMixer) this.hostMixer = new HostMixer();
+  }
+
+  private isHostOf(roomSignalCode: string): boolean {
+    return this.hostRooms.get(roomSignalCode)?.isHost === true;
+  }
+
+  private isGuestOf(roomSignalCode: string): boolean {
+    const mode = this.hostRooms.get(roomSignalCode);
+    return !!mode && !mode.isHost;
   }
 
   updateProfile(profile: UserProfile): void {
@@ -509,6 +527,14 @@ export class VolnaP2PEngine {
       },
     };
 
+    // Host mode: send this guest a personal mix (everyone except themselves)
+    if (this.isHostOf(roomSignalCode) && this.hostMixer) {
+      const mix = this.hostMixer.getMixFor(remote.peerId);
+      for (const track of mix.getAudioTracks()) {
+        pc.addTrack(track, mix);
+      }
+    }
+
     // Attach active voice stream tracks if we are currently in voice in this room
     if (this.localStream && this.activeVoiceRoomCode === roomSignalCode) {
       for (const track of this.localStream.getAudioTracks()) {
@@ -541,6 +567,10 @@ export class VolnaP2PEngine {
       player.setVolume(slot.presence.volume ?? 1);
       slot.audioPlayer = player;
       slot.presence.inVoice = true;
+      // Host mode: feed this guest's audio into the mixes for other guests
+      if (this.isHostOf(roomSignalCode) && this.hostMixer) {
+        this.hostMixer.addSource(remote.peerId, stream);
+      }
       this.emitPeersForRoom(roomSignalCode);
     };
 
@@ -599,6 +629,10 @@ export class VolnaP2PEngine {
       publicKeyJwk?: JsonWebKey;
     }
   ): Promise<void> {
+    const hostMode = this.hostRooms.get(roomSignalCode);
+    if (hostMode && !hostMode.isHost && remote.peerId !== hostMode.hostPeerId) {
+      return; // guests only connect to the host
+    }
     const slot = this.createPeerSlot(roomSignalCode, remote);
     if (slot.dataChannel) return;
 
@@ -635,6 +669,10 @@ export class VolnaP2PEngine {
     };
 
     if (payload.sdp) {
+      const hostMode = this.hostRooms.get(roomSignalCode);
+      if (hostMode && !hostMode.isHost && fromPeerId !== hostMode.hostPeerId) {
+        return; // guests only accept offers from the host
+      }
       let slot = this.peers.get(fromPeerId);
       if (!slot) {
         slot = this.createPeerSlot(roomSignalCode, {
@@ -701,7 +739,45 @@ export class VolnaP2PEngine {
       return;
     }
 
+    // Host mode: relay packets from one guest to all other guests
+    if (this.isHostOf(slot.roomSignalCode)) {
+      for (const other of this.peers.values()) {
+        if (
+          other.roomSignalCode === slot.roomSignalCode &&
+          other.peerId !== slot.peerId &&
+          other.dataChannel?.readyState === 'open'
+        ) {
+          other.dataChannel.send(rawJson);
+        }
+      }
+    }
+
     if (packet.kind === 'presence') {
+      // Relayed presence for peers without a direct connection (host mode guests)
+      if (packet.peerId !== slot.peerId) {
+        let roomRoster = this.roster.get(slot.roomSignalCode);
+        if (!roomRoster) {
+          roomRoster = new Map();
+          this.roster.set(slot.roomSignalCode, roomRoster);
+        }
+        roomRoster.set(packet.peerId, {
+          peerId: packet.peerId,
+          name: packet.name,
+          avatarColor: packet.avatarColor,
+          fingerprint: packet.fingerprint,
+          publicKeyJwk: packet.publicKeyJwk,
+          connectedAt: Date.now(),
+          connectionState: 'connected',
+          transport: 'webrtc',
+          inVoice: packet.inVoice,
+          muted: packet.muted,
+          speaking: packet.speaking,
+          volume: 1,
+          virtual: true,
+        });
+        this.emitPeersForRoom(slot.roomSignalCode);
+        return;
+      }
       slot.presence.name = packet.name;
       slot.presence.avatarColor = packet.avatarColor;
       slot.presence.fingerprint = packet.fingerprint;
@@ -905,6 +981,14 @@ export class VolnaP2PEngine {
     this.localStream = stream;
     this.activeVoiceRoomCode = roomSignalCode;
 
+    if (this.isHostOf(roomSignalCode) && this.hostMixer) {
+      // Host mic goes into every guest mix, not as a separate track
+      this.hostMixer.setMic(stream);
+      this.hostMixer.resume();
+      this.broadcastLocalPresence();
+      return;
+    }
+
     for (const slot of this.peers.values()) {
       if (slot.roomSignalCode !== roomSignalCode) continue;
       const senders = slot.pc.getSenders();
@@ -938,6 +1022,9 @@ export class VolnaP2PEngine {
   leaveVoice(): void {
     const prevCode = this.activeVoiceRoomCode;
     this.activeVoiceRoomCode = null;
+    if (prevCode && this.isHostOf(prevCode) && this.hostMixer) {
+      this.hostMixer.setMic(null);
+    }
     if (this.localStream) {
       for (const slot of this.peers.values()) {
         if (prevCode && slot.roomSignalCode === prevCode) {
@@ -1037,6 +1124,7 @@ export class VolnaP2PEngine {
       roomName: room.name,
       signalCode: room.signalCode,
       roomKeyJwk: room.kind === 'dm' ? undefined : room.aesKeyJwk,
+      hostMode: this.isHostOf(room.signalCode) || undefined,
     };
 
     return { inviteCode: encodeInviteCode(payload), tempPeerId };
@@ -1049,6 +1137,10 @@ export class VolnaP2PEngine {
     const remote = decodeInviteCode<ManualOfferPayload>(inviteCode);
     if (remote.type !== 'offer' || !remote.sdp) {
       throw new Error('Вставлен неверный код приглашения (ожидался Offer).');
+    }
+
+    if (remote.hostMode) {
+      this.setRoomHostMode(targetSignalCode, false, remote.peerId);
     }
 
     const slot = this.createPeerSlot(
@@ -1121,12 +1213,25 @@ export class VolnaP2PEngine {
   }
 
   private emitPeersForRoom(roomSignalCode: string): void {
-    this.callbacks.onPeersChanged(roomSignalCode, this.getPeersForRoom(roomSignalCode));
+    const peers = this.getPeersForRoom(roomSignalCode);
+    const roomRoster = this.roster.get(roomSignalCode);
+    if (roomRoster) {
+      const known = new Set(peers.map((p) => p.peerId));
+      known.add(this.profile.peerId);
+      for (const p of roomRoster.values()) {
+        if (!known.has(p.peerId)) peers.push({ ...p });
+      }
+    }
+    this.callbacks.onPeersChanged(roomSignalCode, peers);
   }
 
   private removePeer(peerId: string): void {
     const slot = this.peers.get(peerId);
     if (!slot) return;
+    if (this.hostMixer) {
+      this.hostMixer.removeSource(peerId);
+      this.hostMixer.removeOutput(peerId);
+    }
     slot.audioPlayer?.dispose();
     slot.dataChannel?.close();
     slot.fileChannel?.close();
@@ -1141,7 +1246,7 @@ export class VolnaP2PEngine {
 
       // Update live remote speaking indicators from actual audio AnalyserNode
       for (const slot of this.peers.values()) {
-        if (slot.audioPlayer) {
+        if (slot.audioPlayer && !this.isGuestOf(slot.roomSignalCode)) {
           const { db } = slot.audioPlayer.getSpeakingLevel();
           const isSpeaking = db > -46;
           if (slot.presence.speaking !== isSpeaking) {
@@ -1179,5 +1284,7 @@ export class VolnaP2PEngine {
       this.removePeer(id);
     }
     this.incomingFiles.clear();
+    this.hostMixer?.dispose();
+    this.hostMixer = null;
   }
 }
