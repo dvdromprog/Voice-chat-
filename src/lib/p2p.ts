@@ -167,7 +167,7 @@ export class VolnaP2PEngine {
   private seenMessageIds = new Set<string>();
   private statsTimer: number | null = null;
   private disposed = false;
-  private hostRooms = new Map<string, { isHost: boolean; hostPeerId?: string }>();
+  private hostRooms = new Map<string, { isHost: boolean; hostPeerId?: string; limit?: number }>();
   private roster = new Map<string, Map<string, PeerPresence>>();
   private hostMixer: HostMixer | null = null;
 
@@ -189,9 +189,23 @@ export class VolnaP2PEngine {
     this.startStatsLoop();
   }
 
-  setRoomHostMode(roomSignalCode: string, isHost: boolean, hostPeerId?: string): void {
-    this.hostRooms.set(roomSignalCode, { isHost, hostPeerId });
+  setRoomHostMode(
+    roomSignalCode: string,
+    isHost: boolean,
+    hostPeerId?: string,
+    limit?: number
+  ): void {
+    const previous = this.hostRooms.get(roomSignalCode);
+    this.hostRooms.set(roomSignalCode, {
+      isHost,
+      hostPeerId,
+      limit: limit ?? previous?.limit,
+    });
     if (isHost && !this.hostMixer) this.hostMixer = new HostMixer();
+  }
+
+  getHostLimit(roomSignalCode: string): number {
+    return this.hostRooms.get(roomSignalCode)?.limit ?? HOST_MAX_GUESTS;
   }
 
   private isHostOf(roomSignalCode: string): boolean {
@@ -443,6 +457,9 @@ export class VolnaP2PEngine {
   syncRoomSubscriptions(rooms: Room[]): void {
     const desired = new Set<string>();
     for (const room of rooms) {
+      // SFU rooms are served by their own server: building a P2P mesh there
+      // would create N² idle connections for nothing.
+      if (room.transport === 'sfu') continue;
       desired.add(room.signalCode);
       this.roomKeys.set(room.signalCode, room.aesKeyJwk);
     }
@@ -494,11 +511,14 @@ export class VolnaP2PEngine {
 
   private isRoomFull(roomSignalCode: string, peerId: string): boolean {
     if (!this.isHostOf(roomSignalCode) || this.peers.has(peerId)) return false;
-    return this.peersInRoom(roomSignalCode) >= HOST_MAX_GUESTS;
+    return this.peersInRoom(roomSignalCode) >= this.getHostLimit(roomSignalCode);
   }
 
   private rejectGuest(roomSignalCode: string, peerId: string): void {
-    this.sendSignal(roomSignalCode, peerId, { kind: 'room-full', limit: HOST_MAX_GUESTS });
+    this.sendSignal(roomSignalCode, peerId, {
+      kind: 'room-full',
+      limit: this.getHostLimit(roomSignalCode),
+    });
   }
 
   private adoptHostMode(roomSignalCode: string, hostPeerId: string): void {

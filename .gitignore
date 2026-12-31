@@ -9,3 +9,5 @@ coverage/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/icons/
+.openhands/
+package-lock.json

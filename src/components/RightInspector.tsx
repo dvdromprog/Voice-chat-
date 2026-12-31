@@ -81,7 +81,12 @@ export function RightInspector({
   };
 
   const handleShareInvite = async () => {
-    const text = buildShareText(room.name, room.signalCode, room.kind, signalServerUrl);
+    const text = buildShareText(room.name, room.signalCode, room.kind, {
+      signalServerUrl,
+      sfuUrl: room.sfuUrl,
+      sfuToken: room.sfuToken,
+      roomName: room.name,
+    });
     const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
     if (typeof nav.share === 'function') {
       try {
@@ -292,7 +297,11 @@ export function RightInspector({
                   <span>Пригласить в комнату</span>
                 </div>
                 <span className="text-[11px] text-[#8B95A5]">
-                  {signalingState === 'connected' ? 'Реле готово' : 'Локальная сеть'}
+                  {room.transport === 'sfu'
+                    ? 'Через SFU'
+                    : signalingState === 'connected'
+                      ? 'Реле готово'
+                      : 'Локальная сеть'}
                 </span>
               </div>
               <button
@@ -327,8 +336,25 @@ export function RightInspector({
                   <Copy className="h-3.5 w-3.5 shrink-0 text-[#8B95A5]" />
                 )}
               </button>
+              {room.transport === 'sfu' && room.sfuUrl && (
+                <div className="flex flex-col gap-1 rounded-xl border border-[#3B82F6]/25 bg-[#3B82F6]/5 px-3 py-2 text-[11px] leading-relaxed text-[#B9C4D3]">
+                  <span className="font-semibold text-[#E8EDF4]">Голос через ваш SFU</span>
+                  <span className="font-mono text-[10px] break-all text-[#8B95A5]">{room.sfuUrl}</span>
+                  <span>
+                    {room.sfuToken
+                      ? 'Ссылка уже содержит билет комнаты — гость подключится без настроек.'
+                      : 'В ссылке нет билета: гостю придётся вписать адрес и токен сервера в настройках.'}
+                    {room.maxPeers ? ` Лимит сервера: ${room.maxPeers}.` : ''}
+                  </span>
+                </div>
+              )}
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
-                {buildInviteLinkOrEmpty(room.signalCode, room.kind, signalServerUrl)
+                {buildInviteLinkOrEmpty(room.signalCode, room.kind, {
+                  signalServerUrl,
+                  sfuUrl: room.sfuUrl,
+                  sfuToken: room.sfuToken,
+                  roomName: room.name,
+                })
                   ? 'Собеседник откроет ссылку — приложение сразу подключит его к комнате. Нужен доступный сигналинг-сервер (Настройки → «Сервер и обновления»). История через сервер не проходит.'
                   : 'Отправьте этот код — его вставляют в «Войти по коду». Работает в одной локальной сети или через ваш сигналинг-сервер (Настройки → «Сервер и обновления»).'}
               </p>
@@ -372,7 +398,11 @@ export function RightInspector({
                         {peer.name}
                       </div>
                       <div className="text-[11px] text-[#8B95A5]">
-                        {peer.connectionState === 'connected' ? 'WebRTC P2P' : 'Соединение…'}
+                        {peer.connectionState !== 'connected'
+                          ? 'Соединение…'
+                          : room.transport === 'sfu'
+                            ? 'SFU'
+                            : 'WebRTC P2P'}
                         {peer.inVoice ? ' · В голосе' : ''}
                       </div>
                     </div>

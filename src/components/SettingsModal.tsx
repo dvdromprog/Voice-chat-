@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Cpu,
   Database,
   Download,
   Globe,
@@ -9,6 +10,7 @@ import {
   Loader2,
   Mic,
   Palette,
+  Radio,
   RefreshCw,
   Server,
   Shield,
@@ -40,6 +42,10 @@ import {
 } from '../lib/db';
 import { generateIdentityKeyPair } from '../lib/crypto';
 import { countIceServerKinds, probeIceServers } from '../lib/ice';
+import { normalizeSfuUrl, probeSfuServer } from '../lib/sfu';
+import type { SfuHealth } from '../lib/sfu';
+import { analyzeDeviceWithBattery } from '../lib/device';
+import type { DeviceAnalysis } from '../lib/device';
 import type { IceProbeResult } from '../lib/ice';
 import { BRAND_LOGOS, brandLogoUrl } from '../lib/brand';
 import { formatBytes, testKuboConnection } from '../lib/ipfs';
@@ -56,6 +62,7 @@ export type SettingsTab =
   | 'logo'
   | 'ipfs'
   | 'network'
+  | 'sfu'
   | 'profile'
   | 'storage';
 
@@ -67,6 +74,7 @@ interface SettingsModalProps {
   onSaveProfile: (profile: UserProfile) => Promise<void>;
   onSaveSettings: (settings: AppSettings) => Promise<void>;
   onDataWipedOrRestored: () => Promise<void>;
+  device?: DeviceAnalysis | null;
 }
 
 export function SettingsModal({
@@ -77,6 +85,7 @@ export function SettingsModal({
   onSaveProfile,
   onSaveSettings,
   onDataWipedOrRestored,
+  device = null,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
@@ -104,6 +113,10 @@ export function SettingsModal({
     running: boolean;
     result?: IceProbeResult;
   }>({ running: false });
+  const [sfuProbe, setSfuProbe] = useState<{ running: boolean; ok?: boolean; msg?: string; health?: SfuHealth }>(
+    { running: false }
+  );
+  const [localDevice, setLocalDevice] = useState<DeviceAnalysis | null>(device);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [updateState, setUpdateState] = useState<{
@@ -111,6 +124,41 @@ export function SettingsModal({
     msg?: string;
     info?: UpdateInfo | null;
   }>({ checking: false });
+
+  useEffect(() => {
+    if (device) setLocalDevice(device);
+  }, [device]);
+
+  const handleProbeSfu = async () => {
+    const url = draftSettings.sfu.url.trim();
+    if (!normalizeSfuUrl(url)) {
+      setSfuProbe({ running: false, ok: false, msg: 'Впишите адрес вида https://sfu.example.com' });
+      return;
+    }
+    setSfuProbe({ running: true });
+    try {
+      const health = await probeSfuServer(url);
+      setDraftSettings((prev) => ({ ...prev, sfu: { ...prev.sfu, url: normalizeSfuUrl(url) ?? url, maxPeers: health.maxPeersPerRoom } }));
+      setSfuProbe({
+        running: false,
+        ok: true,
+        health,
+        msg: health.authRequired && !draftSettings.sfu.token.trim()
+          ? 'Сервер требует токен — впишите SFU_TOKEN ниже.'
+          : `Сервер отвечает: комнат ${health.rooms}, участников ${health.peers}, лимит ${health.maxPeersPerRoom}.`,
+      });
+    } catch (err) {
+      setSfuProbe({
+        running: false,
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Сервер не ответил',
+      });
+    }
+  };
+
+  const handleRefreshDevice = async () => {
+    setLocalDevice(await analyzeDeviceWithBattery());
+  };
 
   const updateIceText = (text: string) => {
     setIceText(text);
@@ -291,6 +339,7 @@ export function SettingsModal({
     { id: 'ipfs', label: 'IPFS и файлы', icon: Globe },
     { id: 'profile', label: 'Профиль и ключи', icon: Shield },
     { id: 'network', label: 'Сервер и обновления', icon: Server },
+    { id: 'sfu', label: 'Свой SFU', icon: Radio },
     { id: 'storage', label: 'Локальная память', icon: Database },
   ];
 
@@ -988,6 +1037,183 @@ export function SettingsModal({
                   </div>
                   {updateState.msg && (
                     <div className="text-xs text-[#F59E0B]">{updateState.msg}</div>
+                  )}
+                </section>
+              </>
+            )}
+
+            {tab === 'sfu' && (
+              <>
+                <section className="space-y-2.5">
+                  <div className="text-xs font-semibold text-[#E8EDF4]">
+                    Свой SFU-сервер на VPS
+                  </div>
+                  <p className="rounded-lg border border-[#3B82F6]/25 bg-[#3B82F6]/5 px-3 py-2 text-[11px] leading-relaxed text-[#B9C4D3]">
+                    SFU — это сервер-коммутатор: каждый участник отправляет голос один раз, сервер
+                    сам раздаёт его остальным. Телефон перестаёт быть узким местом, лимит задаёт
+                    сервер (по умолчанию 64). Арендуйте любой VPS с публичным IPv4
+                    (1 vCPU / 1 ГБ тянет 32 человека) и поставьте сервер из папки <code>sfu</code>
+                    репозитория.
+                  </p>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs text-[#8B95A5]">Адрес сервера</span>
+                    <input
+                      type="text"
+                      value={draftSettings.sfu.url}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({ ...prev, sfu: { ...prev.sfu, url: e.target.value } }))
+                      }
+                      placeholder="https://sfu.example.com"
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 font-mono text-xs text-[#E8EDF4]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs text-[#8B95A5]">Токен (SFU_TOKEN)</span>
+                    <input
+                      type="password"
+                      value={draftSettings.sfu.token}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({ ...prev, sfu: { ...prev.sfu, token: e.target.value } }))
+                      }
+                      placeholder="секрет с вашего сервера"
+                      autoComplete="off"
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 font-mono text-xs text-[#E8EDF4]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2.5 text-xs cursor-pointer">
+                    <span className="text-[#D1D8E2]">Предлагать SFU при создании голосовой комнаты</span>
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.sfu.autoUseForVoice !== false}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          sfu: { ...prev.sfu, autoUseForVoice: e.target.checked },
+                        }))
+                      }
+                      className="h-4 w-4 accent-[#3B82F6]"
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleProbeSfu()}
+                      disabled={sfuProbe.running}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181E27] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36]"
+                    >
+                      {sfuProbe.running ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Radio className="h-3.5 w-3.5" />
+                      )}
+                      <span>Проверить сервер</span>
+                    </button>
+                    {draftSettings.sfu.maxPeers > 0 && (
+                      <span className="text-[11px] text-[#22C55E]">
+                        последний лимит: {draftSettings.sfu.maxPeers} участников
+                      </span>
+                    )}
+                  </div>
+
+                  {sfuProbe.msg && (
+                    <p
+                      className={`text-[11px] leading-relaxed ${
+                        sfuProbe.ok === false
+                          ? 'text-[#EF4444]'
+                          : sfuProbe.ok
+                            ? 'text-[#22C55E]'
+                            : 'text-[#8B95A5]'
+                      }`}
+                    >
+                      {sfuProbe.msg}
+                    </p>
+                  )}
+
+                  <details className="rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2">
+                    <summary className="cursor-pointer text-[11px] font-semibold text-[#D1D8E2]">
+                      Как поднять сервер на VPS (5 минут)
+                    </summary>
+                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-[#8B95A5]">{`# Debian/Ubuntu, от root
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt install -y nodejs
+git clone https://github.com/dvdromprog/Voice-chat-.git
+cd Voice-chat-/sfu && npm install
+
+# публичный IP сервера обязателен для WebRTC
+SFU_TOKEN='длинный-секрет' SFU_ANNOUNCED_IP='1.2.3.4' SFU_PORT=4443 node server.mjs
+
+# firewall: медиа-порты + https
+ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</pre>
+                    <p className="mt-2 text-[10px] leading-relaxed text-[#6E798B]">
+                      Для TLS поставьте Caddy: домен → reverse_proxy 127.0.0.1:4443. Подробная
+                      инструкция (systemd, порты, переменные) — в файле sfu/README.md.
+                    </p>
+                  </details>
+                </section>
+
+                <section className="space-y-2.5 border-t border-white/[0.06] pt-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E8EDF4]">
+                      <Cpu className="h-3.5 w-3.5" /> Возможности этого устройства
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshDevice()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#181E27] px-2 py-1 text-[10px] text-[#E8EDF4] hover:bg-[#222A36]"
+                    >
+                      <RefreshCw className="h-3 w-3" /> Замерить заново
+                    </button>
+                  </div>
+
+                  {localDevice ? (
+                    <>
+                      <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#151A22] px-3.5">
+                        {[
+                          { label: 'Класс', value: localDevice.tierLabel },
+                          { label: 'Ядра', value: String(localDevice.cores) },
+                          {
+                            label: 'ОЗУ',
+                            value: localDevice.memoryGb ? `${localDevice.memoryGb} ГБ` : 'браузер не сообщает',
+                          },
+                          { label: 'Платформа', value: localDevice.platform },
+                          { label: 'Замер CPU', value: `${localDevice.benchmark} усл. ед.` },
+                          ...(localDevice.batteryLevel !== null
+                            ? [
+                                {
+                                  label: 'Батарея',
+                                  value: `${localDevice.batteryLevel}%${localDevice.charging ? ' (на зарядке)' : ''}`,
+                                },
+                              ]
+                            : []),
+                          { label: 'Хост-режим', value: `до ${localDevice.maxHostGuests} гостей` },
+                          { label: 'Сетка (mesh)', value: `до ${localDevice.maxMeshPeers} участников` },
+                          { label: 'SFU-сервер', value: localDevice.sfuRecommended ? 'рекомендуется' : 'не обязателен' },
+                        ].map((row) => (
+                          <div key={row.label} className="flex items-center justify-between py-2 text-xs">
+                            <span className="text-[#8B95A5]">{row.label}</span>
+                            <span className="font-medium text-[#E8EDF4]">{row.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                      {localDevice.gpu && (
+                        <p className="text-[10px] leading-relaxed text-[#6E798B]">
+                          GPU: {localDevice.gpu}
+                        </p>
+                      )}
+                      <ul className="space-y-1.5">
+                        {localDevice.notes.map((note) => (
+                          <li key={note} className="flex gap-1.5 text-[11px] leading-relaxed text-[#8B95A5]">
+                            <span className="text-[#3B82F6]">•</span>
+                            <span>{note}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-[#8B95A5]">Идёт замер устройства…</p>
                   )}
                 </section>
               </>

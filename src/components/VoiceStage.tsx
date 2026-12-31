@@ -10,7 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { AUDIO_PRESETS, HOST_MAX_GUESTS } from '../types/volna';
+import { AUDIO_PRESETS } from '../types/volna';
 import type {
   AudioSettings,
   AudioStats,
@@ -33,6 +33,8 @@ interface VoiceStageProps {
   audioSettings: AudioSettings;
   audioStats: AudioStats | null;
   errorMessage: string | null;
+  hostLimit: number;
+  sfuState?: 'off' | 'connecting' | 'connected' | 'error';
   onJoinVoice: () => void;
   onLeaveVoice: () => void;
   onToggleMute: () => void;
@@ -62,6 +64,8 @@ export function VoiceStage({
   audioSettings,
   audioStats,
   errorMessage,
+  hostLimit,
+  sfuState = 'off',
   onJoinVoice,
   onLeaveVoice,
   onToggleMute,
@@ -138,7 +142,29 @@ export function VoiceStage({
             </h2>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#8B95A5]">
               <span>{preset.label}</span>
-              {room.hostMode && (
+              {room.transport === 'sfu' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      sfuState === 'error'
+                        ? 'text-[#EF4444]'
+                        : sfuState === 'connecting'
+                          ? 'text-[#F59E0B]'
+                          : 'text-[#22C55E]'
+                    }
+                    title={`Голос идёт через ваш SFU-сервер${room.maxPeers ? `, лимит ${room.maxPeers} участников` : ''}`}
+                  >
+                    {sfuState === 'connecting'
+                      ? 'SFU · подключение…'
+                      : sfuState === 'error'
+                        ? 'SFU · ошибка связи'
+                        : 'SFU · архитектура «звезда»'}
+                    {room.maxPeers ? ` · до ${room.maxPeers}` : ''}
+                  </span>
+                </>
+              )}
+              {room.transport !== 'sfu' && room.hostMode && (
                 <>
                   <span aria-hidden="true">·</span>
                   {room.hostPeerId ? (
@@ -146,15 +172,15 @@ export function VoiceStage({
                   ) : (
                     <span
                       className={
-                        peers.length >= HOST_MAX_GUESTS
+                        peers.length >= hostLimit
                           ? 'text-[#EF4444]'
-                          : peers.length >= HOST_MAX_GUESTS - 2
+                          : peers.length >= hostLimit - 2
                             ? 'text-[#F59E0B]'
                             : 'text-[#22C55E]'
                       }
-                      title={`Хост микширует голос каждого гостя; предел — ${HOST_MAX_GUESTS} человек`}
+                      title={`Хост микширует голос каждого гостя; это устройство держит до ${hostLimit} человек`}
                     >
-                      Хост · {peers.length}/{HOST_MAX_GUESTS}
+                      Хост · {peers.length}/{hostLimit}
                     </span>
                   )}
                 </>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ClipboardPaste, Hash, Link2, Lock, Volume2, X } from 'lucide-react';
-import { AVATAR_COLORS, HOST_MAX_GUESTS } from '../types/volna';
-import type { RoomKind } from '../types/volna';
+import { ClipboardPaste, Cpu, Hash, Link2, Lock, Server, Volume2, X } from 'lucide-react';
+import { AVATAR_COLORS } from '../types/volna';
+import type { RoomKind, RoomTransport } from '../types/volna';
+import type { DeviceAnalysis } from '../lib/device';
 import { parseJoinInput } from '../lib/invite';
 
 export type CreateModalMode = 'group' | 'room' | 'dm' | 'join';
@@ -11,7 +12,16 @@ interface CreateModalProps {
   groupName?: string;
   onClose: () => void;
   onCreateGroup: (name: string, color: string) => Promise<void>;
-  onCreateRoom: (name: string, kind: RoomKind, topic: string, hostMode?: boolean) => Promise<void>;
+  onCreateRoom: (
+    name: string,
+    kind: RoomKind,
+    topic: string,
+    hostMode?: boolean,
+    transport?: RoomTransport,
+    sfuUrl?: string
+  ) => Promise<void>;
+  device?: DeviceAnalysis | null;
+  sfu?: { url: string; maxPeers: number };
   onCreateDm: (name: string, signalCode?: string) => Promise<void>;
   onJoinByCode: (name: string, signalCode: string, kind: RoomKind) => Promise<void>;
 }
@@ -24,6 +34,8 @@ export function CreateModal({
   onCreateRoom,
   onCreateDm,
   onJoinByCode,
+  device = null,
+  sfu = { url: '', maxPeers: 0 },
 }: CreateModalProps) {
   const [activeMode, setActiveMode] = useState<CreateModalMode>(mode);
   const [name, setName] = useState('');
@@ -32,6 +44,7 @@ export function CreateModal({
   const [roomKind, setRoomKind] = useState<RoomKind>(mode === 'join' ? 'voice' : 'text');
   // Voice rooms default to host mode: the creator relays, nobody needs a server.
   const [hostMode, setHostMode] = useState(true);
+  const [transport, setTransport] = useState<RoomTransport>(sfu.url.trim() ? 'sfu' : 'p2p');
   const [color, setColor] = useState(AVATAR_COLORS[0]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +67,17 @@ export function CreateModal({
         await onCreateGroup(name.trim(), color);
       } else if (activeMode === 'room') {
         if (!name.trim()) throw new Error('Введите название комнаты.');
-        await onCreateRoom(name.trim(), roomKind, topic.trim(), hostMode);
+        if (roomKind === 'voice' && transport === 'sfu' && !sfu.url.trim()) {
+          throw new Error('Сначала впишите адрес своего SFU в Настройки → «Свой SFU».');
+        }
+        await onCreateRoom(
+          name.trim(),
+          roomKind,
+          topic.trim(),
+          hostMode,
+          roomKind === 'voice' ? transport : 'p2p',
+          sfu.url.trim() || undefined
+        );
       } else if (activeMode === 'dm') {
         if (!name.trim()) throw new Error('Введите имя собеседника или название чата.');
         await onCreateDm(name.trim(), signalCode.trim() || undefined);
@@ -162,23 +185,98 @@ export function CreateModal({
           )}
 
           {activeMode === 'room' && roomKind === 'voice' && (
-            <label className="flex items-start gap-2.5 rounded-xl border border-white/[0.07] bg-[#151A22] px-3 py-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hostMode}
-                onChange={(e) => setHostMode(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#22C55E]"
-              />
-              <span className="text-[11px] leading-relaxed text-[#D1D8E2]">
-                <span className="font-semibold text-[#E8EDF4]">
-                  Хост-режим (до {HOST_MAX_GUESTS} человек, без сервера)
-                </span>
-                <br />
-                Ваше устройство микширует голос участников, остальные подключаются только к вам.
-                Новичку нужен один код приглашения от вас. Выключите, если хотите прямые связи
-                каждый-с-каждым на 2–4 человека.
-              </span>
-            </label>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTransport('p2p')}
+                  className={`flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                    transport === 'p2p'
+                      ? 'border-[#22C55E] bg-[#22C55E]/10'
+                      : 'border-white/[0.07] bg-[#151A22]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E8EDF4]">
+                    <Cpu className="h-3.5 w-3.5" /> Напрямую
+                  </span>
+                  <span className="text-[10px] leading-snug text-[#8B95A5]">
+                    Без сервера, лимит задаёт ваше устройство
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTransport('sfu')}
+                  className={`flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                    transport === 'sfu'
+                      ? 'border-[#3B82F6] bg-[#3B82F6]/10'
+                      : 'border-white/[0.07] bg-[#151A22]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E8EDF4]">
+                    <Server className="h-3.5 w-3.5" /> Через свой SFU
+                  </span>
+                  <span className="text-[10px] leading-snug text-[#8B95A5]">
+                    {sfu.url.trim()
+                      ? sfu.maxPeers > 0
+                        ? `Сервер держит до ${sfu.maxPeers}`
+                        : 'Сервер настроен'
+                      : 'Адрес задаётся в настройках'}
+                  </span>
+                </button>
+              </div>
+
+              {transport === 'p2p' ? (
+                <>
+                  <label className="flex items-start gap-2.5 rounded-xl border border-white/[0.07] bg-[#151A22] px-3 py-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hostMode}
+                      onChange={(e) => setHostMode(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[#22C55E]"
+                    />
+                    <span className="text-[11px] leading-relaxed text-[#D1D8E2]">
+                      <span className="font-semibold text-[#E8EDF4]">
+                        Хост-режим (до {device?.maxHostGuests ?? 10} человек на этом устройстве)
+                      </span>
+                      <br />
+                      Ваше устройство микширует голос участников, остальные подключаются только к вам.
+                      Выключите, если хотите прямые связи каждый-с-каждым на 2–4 человека.
+                    </span>
+                  </label>
+                  {device && (
+                    <div className="rounded-lg bg-[#151A22] px-3 py-2 text-[11px] leading-relaxed text-[#8B95A5]">
+                      <span className="font-semibold text-[#D1D8E2]">
+                        {device.tierLabel} · {device.cores} ядер
+                        {device.memoryGb ? ` · ${device.memoryGb} ГБ ОЗУ` : ''}
+                      </span>
+                      <br />
+                      {device.summary}
+                      {device.sfuRecommended && (
+                        <>
+                          <br />
+                          Для больших комнат (32+) подключите свой SFU-сервер — тогда лимит задаёт
+                          сервер, а телефон только отправляет свой голос.
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-lg bg-[#151A22] px-3 py-2 text-[11px] leading-relaxed text-[#8B95A5]">
+                  {sfu.url.trim() ? (
+                    <>
+                      Голос и чат пойдут через <span className="font-mono text-[#D1D8E2]">{sfu.url}</span>.
+                      Лимит участников определяет сервер — слабое устройство больше не узкое место.
+                    </>
+                  ) : (
+                    <>
+                      Адрес сервера пока не задан. Откройте Настройки → «Свой SFU», вставьте адрес
+                      арендованного VPS и токен, затем вернитесь сюда.
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           <label className={`block space-y-1.5 ${activeMode === 'join' ? 'hidden' : ''}`}>

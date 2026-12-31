@@ -132,6 +132,7 @@ export async function loadSettings(): Promise<AppSettings> {
       ? upgradeLegacyIceServers(stored.iceServers)
       : DEFAULT_SETTINGS.iceServers,
     signalServerUrl: stored.signalServerUrl ?? DEFAULT_SETTINGS.signalServerUrl,
+    sfu: { ...DEFAULT_SETTINGS.sfu, ...(stored.sfu || {}) },
     updates: { ...DEFAULT_SETTINGS.updates, ...(stored.updates || {}) },
   };
 }

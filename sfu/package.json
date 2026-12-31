@@ -1,0 +1,20 @@
+{
+  "name": "gamers-speak-sfu",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Self-hosted SFU for Gamers Speak: voice rooms for 32+ listeners on your own VPS",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "mediasoup": "^3.40.0",
+    "ws": "^8.18.0"
+  },
+  "allowScripts": {
+    "mediasoup": true
+  }
+}

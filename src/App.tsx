@@ -21,7 +21,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { AVATAR_COLORS, DEFAULT_SETTINGS } from './types/volna';
+import { AVATAR_COLORS, DEFAULT_SETTINGS, HOST_MAX_GUESTS } from './types/volna';
 import type {
   AppSettings,
   AudioStats,
@@ -31,6 +31,7 @@ import type {
   PeerPresence,
   Room,
   RoomKind,
+  RoomTransport,
   StoredMessageRecord,
   UserProfile,
 } from './types/volna';
@@ -65,6 +66,12 @@ import {
 import { StreamLevelMonitor, createMicStream } from './lib/audio';
 import { brandLogoUrl } from './lib/brand';
 import { VolnaP2PEngine } from './lib/p2p';
+import type { P2PCallbacks } from './lib/p2p';
+import { SfuClient, fetchRoomToken } from './lib/sfu';
+import { analyzeDeviceWithBattery } from './lib/device';
+import type { DeviceAnalysis } from './lib/device';
+import { parseIceServerLines } from './lib/ice';
+import type { InviteTarget } from './lib/invite';
 import { parseInviteHash, parseJoinInput, clearInviteHash } from './lib/invite';
 import { MessageAttachment } from './components/MessageAttachment';
 import { VoiceStage } from './components/VoiceStage';
@@ -93,6 +100,8 @@ function getInitials(name: string): string {
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
   return name.slice(0, 2).toUpperCase() || 'VN';
 }
+
+type IncomingPacket = Parameters<P2PCallbacks['onMessageReceived']>[1];
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -129,8 +138,14 @@ export default function App() {
   const [pttActive, setPttActive] = useState(false);
   const [audioStats, setAudioStats] = useState<AudioStats | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [device, setDevice] = useState<DeviceAnalysis | null>(null);
+  const [sfuState, setSfuState] = useState<'off' | 'connecting' | 'connected' | 'error'>('off');
+  // Never above HOST_MAX_GUESTS: the hard cap stays even on a desktop.
+  const hostGuestLimit = device?.maxHostGuests ?? HOST_MAX_GUESTS;
 
   const engineRef = useRef<VolnaP2PEngine | null>(null);
+  const sfuRef = useRef<SfuClient | null>(null);
+  const sfuRoomCodeRef = useRef<string | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const levelMonitorRef = useRef<StreamLevelMonitor | null>(null);
   const vadRafRef = useRef<number | null>(null);
@@ -219,6 +234,79 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  // Shared for P2P data channels and the SFU broadcast relay: the payload is
+  // already an encrypted blob, the transport only moves bytes.
+  const handleIncomingPacket = useCallback(
+    (signalCode: string, packet: IncomingPacket) => {
+      const targetRoom = roomsRef.current.find((r) => r.signalCode === signalCode);
+      if (!targetRoom) return;
+
+      const record: StoredMessageRecord = {
+        id: packet.id,
+        roomId: targetRoom.id,
+        senderId: packet.senderId,
+        senderName: packet.senderName,
+        senderColor: packet.senderColor,
+        senderFingerprint: packet.senderFingerprint,
+        timestamp: packet.timestamp,
+        encrypted: packet.encrypted,
+        file: packet.file,
+      };
+      void saveMessage(record);
+
+      if (activeRoomRef.current?.id === targetRoom.id) {
+        void decryptRecord(record, targetRoom).then((decoded) => {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === decoded.id)) return prev;
+            return [...prev, decoded];
+          });
+        });
+      } else {
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === targetRoom.id
+              ? { ...r, unreadCount: (r.unreadCount || 0) + 1, lastActivityAt: Date.now() }
+              : r
+          )
+        );
+      }
+    },
+    [decryptRecord]
+  );
+
+  // Which device we run on decides how many guests the host mode can mix.
+  useEffect(() => {
+    let cancelled = false;
+    void analyzeDeviceWithBattery().then((analysis) => {
+      if (!cancelled) setDevice(analysis);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const sfuClient = useCallback(() => {
+    if (sfuRef.current) return sfuRef.current;
+    sfuRef.current = new SfuClient({
+      onPeers: (peers) => {
+        const code = sfuRoomCodeRef.current;
+        if (!code) return;
+        setPeersByCode((prev) => ({ ...prev, [code]: peers }));
+      },
+      onMessage: (from, payload) => {
+        const code = sfuRoomCodeRef.current;
+        if (!code) return;
+        handleIncomingPacket(code, payload as IncomingPacket);
+      },
+      onAudioStats: (stats) => setAudioStats(stats),
+      onState: (state, detail) => {
+        setSfuState(state === 'closed' ? 'off' : state);
+        if (state === 'error' && detail) setVoiceError(detail);
+      },
+    });
+    return sfuRef.current;
+  }, [handleIncomingPacket]);
+
   // Initialize WebRTC P2P Engine once profile is ready
   useEffect(() => {
     if (!ready || !profile) return;
@@ -228,40 +316,7 @@ export default function App() {
       onPeersChanged: (signalCode, peers) => {
         setPeersByCode((prev) => ({ ...prev, [signalCode]: peers }));
       },
-      onMessageReceived: (signalCode, packet) => {
-        const targetRoom = roomsRef.current.find((r) => r.signalCode === signalCode);
-        if (!targetRoom) return;
-
-        const record: StoredMessageRecord = {
-          id: packet.id,
-          roomId: targetRoom.id,
-          senderId: packet.senderId,
-          senderName: packet.senderName,
-          senderColor: packet.senderColor,
-          senderFingerprint: packet.senderFingerprint,
-          timestamp: packet.timestamp,
-          encrypted: packet.encrypted,
-          file: packet.file,
-        };
-        void saveMessage(record);
-
-        if (activeRoomRef.current?.id === targetRoom.id) {
-          void decryptRecord(record, targetRoom).then((decoded) => {
-            setMessages((prev) => {
-              if (prev.some((m) => m.id === decoded.id)) return prev;
-              return [...prev, decoded];
-            });
-          });
-        } else {
-          setRooms((prev) =>
-            prev.map((r) =>
-              r.id === targetRoom.id
-                ? { ...r, unreadCount: (r.unreadCount || 0) + 1, lastActivityAt: Date.now() }
-                : r
-            )
-          );
-        }
-      },
+      onMessageReceived: (signalCode, packet) => handleIncomingPacket(signalCode, packet),
       onFileReceived: (signalCode, meta, blob) => {
         const targetRoom = roomsRef.current.find((r) => r.signalCode === signalCode);
         if (!targetRoom) return;
@@ -322,12 +377,22 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [ready, profile, decryptRecord, showToast]);
+  }, [ready, profile, handleIncomingPacket, showToast]);
 
   // Keep P2P engine subscribed to all rooms whenever rooms list updates
   useEffect(() => {
     engineRef.current?.syncRoomSubscriptions(rooms);
   }, [rooms]);
+
+  // Device benchmark lands after the engine starts: re-apply host ceilings.
+  useEffect(() => {
+    for (const room of roomsRef.current) {
+      if (room.transport === 'sfu') continue;
+      if (room.hostMode && !room.hostPeerId) {
+        engineRef.current?.setRoomHostMode(room.signalCode, true, undefined, hostGuestLimit);
+      }
+    }
+  }, [hostGuestLimit]);
 
   // Load & decrypt messages when switching rooms
   useEffect(() => {
@@ -380,6 +445,10 @@ export default function App() {
   const handleLeaveVoice = useCallback(() => {
     stopLocalAudioLoop();
     engineRef.current?.leaveVoice();
+    if (sfuRef.current) {
+      sfuRef.current.disconnect();
+      sfuRoomCodeRef.current = null;
+    }
     voiceRoomCodeRef.current = null;
     setVoiceRoomId(null);
     setAudioStats(null);
@@ -401,7 +470,29 @@ export default function App() {
 
         const monitor = new StreamLevelMonitor(stream);
         levelMonitorRef.current = monitor;
-        await engineRef.current?.joinVoice(room.signalCode, stream);
+
+        if (room.transport === 'sfu') {
+          if (!profile) throw new Error('Профиль ещё не готов.');
+          const serverUrl = room.sfuUrl || settingsRef.current.sfu.url;
+          if (!serverUrl) throw new Error('Не указан адрес SFU-сервера. Откройте Настройки → «Свой SFU».');
+          const client = sfuClient();
+          sfuRoomCodeRef.current = room.signalCode;
+          await client.connect({
+            url: serverUrl,
+            token: settingsRef.current.sfu.token,
+            roomToken: room.sfuToken,
+            roomId: room.signalCode,
+            peerId: profile.peerId,
+            name: profile.name,
+            color: profile.avatarColor,
+            outputDeviceId: settingsRef.current.audio.outputDeviceId,
+            iceServers: parseIceServerLines(settingsRef.current.iceServers),
+          });
+          await client.publishAudio(stream);
+        } else {
+          await engineRef.current?.joinVoice(room.signalCode, stream);
+        }
+
         voiceRoomCodeRef.current = room.signalCode;
         setVoiceRoomId(room.id);
 
@@ -431,7 +522,7 @@ export default function App() {
         );
       }
     },
-    [micMuted, stopLocalAudioLoop]
+    [micMuted, stopLocalAudioLoop, profile, sfuClient]
   );
 
   const startPtt = useCallback(() => {
@@ -501,6 +592,13 @@ export default function App() {
   };
 
   // --- Messaging & File Sending (Encrypted + IPFS CIDv1) ---
+  const dispatchPacket = (room: Room, packet: IncomingPacket): number => {
+    if (room.transport === 'sfu') {
+      return sfuRef.current?.sendBroadcast(packet) ?? 0;
+    }
+    return engineRef.current?.sendEncryptedMessage(room.signalCode, packet) ?? 0;
+  };
+
   const sendTextOrCidMessage = async (rawText: string) => {
     if (!activeRoom || !profile) return;
     const text = rawText.trim();
@@ -520,7 +618,7 @@ export default function App() {
 
     await saveMessage(record);
     setMessages((prev) => [...prev, { ...record, text }]);
-    engineRef.current?.sendEncryptedMessage(activeRoom.signalCode, {
+    dispatchPacket(activeRoom, {
       id: record.id,
       roomSignalCode: activeRoom.signalCode,
       roomId: activeRoom.id,
@@ -530,7 +628,7 @@ export default function App() {
       senderFingerprint: profile.fingerprint,
       timestamp: record.timestamp,
       encrypted: record.encrypted,
-    });
+    } as IncomingPacket);
     setComposerText('');
 
     // Auto-hint if user pasted an IPFS link
@@ -576,6 +674,10 @@ export default function App() {
     if (mode === 'p2p' && connectedPeersCount === 0) {
       mode = 'local';
     }
+    if (mode === 'p2p' && activeRoom.transport === 'sfu') {
+      mode = 'local';
+      showToast('В SFU-комнате файл остаётся у вас (CID в сообщении). Для передачи включите IPFS.');
+    }
 
     const fileMeta: FileAttachmentMeta = {
       fileId,
@@ -610,7 +712,7 @@ export default function App() {
     setComposerText('');
 
     // Send metadata message over P2P DataChannel
-    engineRef.current?.sendEncryptedMessage(activeRoom.signalCode, {
+    dispatchPacket(activeRoom, {
       id: record.id,
       roomSignalCode: activeRoom.signalCode,
       roomId: activeRoom.id,
@@ -621,7 +723,7 @@ export default function App() {
       timestamp: record.timestamp,
       encrypted: record.encrypted,
       file: fileMeta,
-    });
+    } as IncomingPacket);
 
     // Stream encrypted chunks directly over WebRTC file DataChannel
     if (connectedPeersCount > 0 && engineRef.current) {
@@ -714,10 +816,27 @@ export default function App() {
     setSidebarView('rooms');
   };
 
-  const handleCreateRoom = async (name: string, kind: RoomKind, topic: string, hostMode = false) => {
+  const handleCreateRoom = async (
+    name: string,
+    kind: RoomKind,
+    topic: string,
+    hostMode = false,
+    transport: RoomTransport = 'p2p',
+    sfuUrl?: string
+  ) => {
     if (!activeGroup) return;
     const signalCode = `${activeGroup.inviteCode}-${generateShortId('', 5)}`;
     const keys = await deriveRoomKeyFromSignalCode(signalCode);
+    const useSfu = kind === 'voice' && transport === 'sfu';
+    const sfuServer = useSfu ? sfuUrl || settings.sfu.url : '';
+    let roomTicket: string | undefined;
+    if (useSfu && sfuServer && settings.sfu.token.trim()) {
+      // Mint a room-scoped ticket so the invite link works for guests without
+      // handing out the server's master token.
+      roomTicket = await fetchRoomToken(sfuServer, settings.sfu.token, signalCode).catch(
+        () => undefined
+      );
+    }
     const room: Room = {
       id: generateShortId('room', 8),
       groupId: activeGroup.id,
@@ -730,11 +849,15 @@ export default function App() {
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
       unreadCount: 0,
-      hostMode: hostMode && kind === 'voice' ? true : undefined,
+      hostMode: !useSfu && hostMode && kind === 'voice' ? true : undefined,
+      transport: useSfu ? 'sfu' : 'p2p',
+      sfuUrl: useSfu ? sfuServer || undefined : undefined,
+      sfuToken: roomTicket,
+      maxPeers: useSfu ? settings.sfu.maxPeers || undefined : undefined,
     };
     await saveRoom(room);
     if (room.hostMode) {
-      engineRef.current?.setRoomHostMode(signalCode, true);
+      engineRef.current?.setRoomHostMode(signalCode, true, undefined, hostGuestLimit);
     }
     setRooms((prev) => [...prev, room]);
     setActiveRoomId(room.id);
@@ -766,8 +889,17 @@ export default function App() {
     setInspectorTab('p2p');
   };
 
-  const handleJoinByCode = async (name: string, rawCode: string, kind: RoomKind) => {
-    const signalCode = parseJoinInput(rawCode)?.code ?? rawCode.trim();
+  const handleJoinByCode = async (
+    name: string,
+    rawCode: string,
+    kind: RoomKind,
+    hints?: Partial<Pick<InviteTarget, 'sfuUrl' | 'sfuToken' | 'roomName'>>
+  ) => {
+    const parsedInvite = parseJoinInput(rawCode);
+    const signalCode = parsedInvite?.code ?? rawCode.trim();
+    const sfuUrl = parsedInvite?.sfuUrl ?? hints?.sfuUrl;
+    const sfuToken = parsedInvite?.sfuToken ?? hints?.sfuToken;
+    const invitedName = parsedInvite?.roomName?.trim() ?? hints?.roomName?.trim();
     const existing = rooms.find((r) => r.signalCode === signalCode);
     if (existing) {
       if (existing.kind === 'dm') setSidebarView('dms');
@@ -784,8 +916,8 @@ export default function App() {
     const room: Room = {
       id: generateShortId('room', 8),
       groupId: targetGroupId,
-      name,
-      topic: `P2P-комната · ${signalCode}`,
+      name: invitedName || name,
+      topic: sfuUrl ? `SFU-комната · ${signalCode}` : `P2P-комната · ${signalCode}`,
       kind,
       signalCode,
       aesKeyJwk: keys.keyJwk,
@@ -793,12 +925,19 @@ export default function App() {
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
       unreadCount: 0,
+      transport: sfuUrl ? 'sfu' : 'p2p',
+      sfuUrl,
+      sfuToken,
     };
     await saveRoom(room);
     setRooms((prev) => [...prev, room]);
     setSidebarView('rooms');
     setActiveRoomId(room.id);
-    showToast(`Подключена P2P-комната: ${signalCode}`);
+    showToast(
+      sfuUrl
+        ? `Подключена SFU-комната: ${signalCode} (сервер ${sfuUrl})`
+        : `Подключена P2P-комната: ${signalCode}`
+    );
   };
 
   // Auto-join from an invite link (#join=CODE&kind=voice)
@@ -807,7 +946,7 @@ export default function App() {
     const invite = parseInviteHash();
     if (!invite) return;
     clearInviteHash();
-    void handleJoinByCode(invite.code, invite.code, invite.kind);
+    void handleJoinByCode(invite.code, invite.code, invite.kind, invite);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
@@ -1441,6 +1580,8 @@ export default function App() {
             audioSettings={settings.audio}
             audioStats={audioStats}
             errorMessage={voiceError}
+            hostLimit={hostGuestLimit}
+            sfuState={sfuState}
             onJoinVoice={() => void handleJoinVoice(activeRoom)}
             onLeaveVoice={handleLeaveVoice}
             onToggleMute={handleToggleMute}
@@ -1787,6 +1928,7 @@ export default function App() {
             handleLeaveVoice();
             await bootstrap();
           }}
+          device={device}
         />
         </Suspense>
       )}
@@ -1801,6 +1943,8 @@ export default function App() {
           onCreateRoom={handleCreateRoom}
           onCreateDm={handleCreateDm}
           onJoinByCode={handleJoinByCode}
+          device={device}
+          sfu={{ url: settings.sfu.url, maxPeers: settings.sfu.maxPeers }}
         />
         </Suspense>
       )}

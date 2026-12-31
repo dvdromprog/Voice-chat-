@@ -7,8 +7,11 @@ export type AudioPreset = 'low' | 'voice' | 'studio' | 'music';
 export type VoiceInputMode = 'vad' | 'ptt';
 
 // The host device decodes every guest and encodes one personal mix per guest,
-// so its CPU (not the network) sets the ceiling.
+// so its CPU (not the network) sets the ceiling. The real per-device limit is
+// computed in src/lib/device.ts and never exceeds this hard cap.
 export const HOST_MAX_GUESTS = 10;
+
+export type RoomTransport = 'p2p' | 'sfu';
 
 export interface UserProfile {
   peerId: string;
@@ -47,6 +50,10 @@ export interface Room {
   unreadCount: number;
   hostMode?: boolean;
   hostPeerId?: string;
+  transport?: RoomTransport; // 'p2p' (host/mesh) or 'sfu' (own VPS server)
+  sfuUrl?: string; // Origin of the SFU server this room lives on
+  sfuToken?: string; // Room ticket (rt_…) — shareable, valid only for this room
+  maxPeers?: number; // Limit advertised by the SFU server
 }
 
 export interface EncryptedBlob {
@@ -136,6 +143,13 @@ export interface IpfsSettings {
   preferIpfsOverThresholdBytes: number; // Files larger than this suggest IPFS
 }
 
+export interface SfuSettings {
+  url: string; // e.g. https://sfu.example.com — empty = feature not configured
+  token: string; // Shared secret of the SFU server (stored only on this device)
+  maxPeers: number; // Last limit reported by /health
+  autoUseForVoice: boolean; // Prefer SFU for new voice rooms when configured
+}
+
 export interface UpdateSettings {
   autoCheck: boolean;
   githubToken: string; // Optional PAT for private-repo release checks; stored only on this device
@@ -150,6 +164,7 @@ export interface AppSettings {
   useSignalingRelay: boolean;
   iceServers: string[];
   signalServerUrl: string; // Empty = same origin (web); native apps need an explicit wss:// address
+  sfu: SfuSettings;
   updates: UpdateSettings;
 }
 
@@ -261,6 +276,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     'stun:stun.cloudflare.com:443',
   ],
   signalServerUrl: '',
+  sfu: {
+    url: '',
+    token: '',
+    maxPeers: 0,
+    autoUseForVoice: true,
+  },
   updates: {
     autoCheck: true,
     githubToken: '',
