@@ -11,7 +11,7 @@
 | Windows (установщик) | `Gamers Speak_*_x64-setup.exe` |
 | Windows (портативный) | `GamersSpeak-*-portable-x64.exe` — без установки, все ресурсы внутри |
 | Linux | `*.AppImage` (универсальный) или `*.deb` (Debian/Ubuntu) |
-| Android | `*.apk` |
+| Android | `Gamers Speak universal.apk` — один APK для arm64 и armv7 |
 
 Каждый пуш в `main` автоматически собирает все платформы и публикует новый релиз с версией **1.0.x** (номер патча растёт на каждое изменение).
 
