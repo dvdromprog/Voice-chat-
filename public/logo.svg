@@ -1,40 +1,73 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <title>Gamers Speak</title>
   <defs>
-    <linearGradient id="gs-tube" x1="96" y1="150" x2="424" y2="366" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE"/>
-      <stop offset="0.5" stop-color="#6366F1"/>
-      <stop offset="1" stop-color="#D946EF"/>
+    <linearGradient id="bg" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B0716"/>
+      <stop offset="0.45" stop-color="#130B24"/>
+      <stop offset="1" stop-color="#07070F"/>
     </linearGradient>
-    <radialGradient id="gs-bg" cx="0.34" cy="0.24" r="0.95">
-      <stop offset="0" stop-color="#141B2E"/>
-      <stop offset="0.6" stop-color="#0A0E19"/>
-      <stop offset="1" stop-color="#05070D"/>
+    <radialGradient id="glow-cyan" cx="0.2" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#0E7490" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="gs-edge" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.5"/>
-      <stop offset="0.5" stop-color="#6366F1" stop-opacity="0.25"/>
-      <stop offset="1" stop-color="#D946EF" stop-opacity="0.5"/>
+    <radialGradient id="glow-pink" cx="0.86" cy="0.9" r="0.8">
+      <stop offset="0" stop-color="#D946EF" stop-opacity="0.36"/>
+      <stop offset="0.6" stop-color="#7E22CE" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#D946EF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="grid" x1="256" y1="296" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0"/>
+      <stop offset="0.25" stop-color="#22D3EE" stop-opacity="0.55"/>
+      <stop offset="0.65" stop-color="#8B5CF6" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#D946EF" stop-opacity="0.25"/>
     </linearGradient>
-    <filter id="gs-glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="12"/>
+    <linearGradient id="horizon" x1="0" y1="296" x2="512" y2="296" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#22D3EE" stop-opacity="0.85"/>
+      <stop offset="0.7" stop-color="#D946EF" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#D946EF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tube" x1="120" y1="170" x2="400" y2="345" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.5" stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#F472B6"/>
+    </linearGradient>
+    <linearGradient id="frame" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.75"/>
+      <stop offset="0.5" stop-color="#6366F1" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#D946EF" stop-opacity="0.75"/>
+    </linearGradient>
+    <filter id="soft" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="7"/>
     </filter>
+    <filter id="bloom" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="11"/>
+    </filter>
+    <path id="gs" d="M292 198 L240 168 L160 168 L102 256 L160 344 L240 344 L292 314 L292 266 L220 266 M438 186 H350 Q314 186 314 214 Q314 240 348 248 L410 262 Q444 270 444 296 Q444 326 408 326 H320"/>
+    <clipPath id="field">
+      <rect x="4" y="4" width="504" height="504" rx="110"/>
+    </clipPath>
   </defs>
 
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#gs-bg)"/>
-  <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" stroke="url(#gs-edge)" stroke-width="3"/>
-
-  <g stroke="url(#gs-tube)" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M233 191 A92 92 0 1 0 233 321 L233 258 L172 258" stroke-width="38"/>
-    <path transform="translate(34 0)" d="M404 196 C404 158 372 142 336 142 C300 142 274 160 274 190 C274 218 296 230 330 238 C366 246 388 258 388 288 C388 320 360 342 322 342 C288 342 258 326 252 292" stroke-width="38"/>
+  <g clip-path="url(#field)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <rect width="512" height="512" fill="url(#glow-cyan)"/>
+    <rect width="512" height="512" fill="url(#glow-pink)"/>
+    <g stroke="url(#grid)" stroke-width="2">
+      <path d="M256 294 L-432 560 M256 294 L-344 560 M256 294 L-256 560 M256 294 L-168 560 M256 294 L-80 560 M256 294 L8 560 M256 294 L96 560 M256 294 L184 560 M256 294 L256 560 M256 294 L344 560 M256 294 L432 560 M256 294 L520 560 M256 294 L608 560 M256 294 L696 560 M256 294 L784 560 M256 294 L872 560 M256 294 L960 560"/>
+      <path d="M0 302 H512 M0 311 H512 M0 324 H512 M0 341 H512 M0 364 H512 M0 394 H512 M0 434 H512 M0 484 H512"/>
+    </g>
+    <path d="M0 294 H512" stroke="url(#horizon)" stroke-width="3"/>
+    <path d="M0 294 H512" stroke="url(#horizon)" stroke-width="7" filter="url(#soft)" opacity="0.7"/>
   </g>
 
-  <g stroke="url(#gs-tube)" stroke-linecap="round" stroke-linejoin="round" fill="none" filter="url(#gs-glow)" opacity="0.75">
-    <path d="M233 191 A92 92 0 1 0 233 321 L233 258 L172 258" stroke-width="30"/>
-    <path transform="translate(34 0)" d="M404 196 C404 158 372 142 336 142 C300 142 274 160 274 190 C274 218 296 230 330 238 C366 246 388 258 388 288 C388 320 360 342 322 342 C288 342 258 326 252 292" stroke-width="30"/>
-  </g>
+  <rect x="6" y="6" width="500" height="500" rx="108" stroke="url(#frame)" stroke-width="6"/>
+  <rect x="17" y="17" width="478" height="478" rx="97" stroke="#E6EBF2" stroke-opacity="0.1" stroke-width="2"/>
 
-  <g stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.3">
-    <path d="M233 191 A92 92 0 1 0 233 321 L233 258 L172 258" stroke-width="9"/>
-    <path transform="translate(34 0)" d="M404 196 C404 158 372 142 336 142 C300 142 274 160 274 190 C274 218 296 230 330 238 C366 246 388 258 388 288 C388 320 360 342 322 342 C288 342 258 326 252 292" stroke-width="9"/>
+  <g transform="translate(256 256) scale(0.80) translate(-273 -256)" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#gs" stroke="url(#tube)" stroke-width="34" filter="url(#bloom)" opacity="0.85"/>
+    <use href="#gs" stroke="url(#tube)" stroke-width="34"/>
+    <use href="#gs" stroke="#FFFFFF" stroke-width="9" opacity="0.28"/>
   </g>
 </svg>
