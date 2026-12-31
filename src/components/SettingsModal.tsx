@@ -41,11 +41,9 @@ import {
 import {
   createSnapshot,
   deleteSnapshot,
-  exportLocalBackup,
   getStorageStats,
   importLocalBackup,
   listSnapshots,
-  pruneSnapshots,
   restoreSnapshot,
   snapshotToJson,
   wipeAllLocalData,
@@ -317,36 +315,17 @@ export function SettingsModal({
     setStorageStats(stats);
   };
 
-  const handleExportBackup = async () => {
-    try {
-      const { json, omittedFileBytes } = await exportLocalBackup(draftSettings.backup.scope);
-      const res = await saveJsonFile(snapshotFileName(Date.now()), json);
-      setStatusMsg(
-        res === 'cancelled'
-          ? 'Сохранение отменено.'
-          : `Резервная копия сохранена в файл${omittedFileBytes ? ` (файлы кэша ${formatBytes(omittedFileBytes)} не включены — слишком большой объём)` : ''}.`
-      );
-    } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? `Не удалось сохранить файл: ${err.message}` : 'Не удалось сохранить файл.'
-      );
-    }
-  };
-
   const handleCreateSnapshot = async () => {
     setSnapshotBusy(true);
     try {
       const meta = await createSnapshot('manual', draftSettings.backup.scope);
-      const removed = await pruneSnapshots(draftSettings.backup.keep);
       await onSaveSettings({
         ...settings,
         backup: { ...settings.backup, lastSavedAt: meta.createdAt },
       });
       await refreshSnapshots();
       setStatusMsg(
-        `Копия сохранена: ${meta.messages} сообщений, ${formatBytes(meta.bytes)}${
-          removed ? `, удалено старых: ${removed}` : ''
-        }.`
+        `Копия сохранена: сообщений ${meta.messages}, файлов ${meta.files}, ${formatBytes(meta.bytes)}.`
       );
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Не удалось создать копию.');
@@ -510,12 +489,6 @@ export function SettingsModal({
           </div>
 
           <div className="volna-scroll min-h-0 flex-1 overflow-y-auto p-4 space-y-4 sm:p-5 sm:space-y-5">
-            {statusMsg && (
-              <div className="rounded-lg border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-3 py-2 text-xs text-[#93C5FD]">
-                {statusMsg}
-              </div>
-            )}
-
             {tab === 'audio' && (
               <>
                 <section className="space-y-2.5">
@@ -1445,25 +1418,6 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                         </select>
                       </div>
                     </label>
-
-                    <label className="rounded-lg border border-white/[0.07] bg-[#0F1319] px-2.5 py-2">
-                      <span className="block text-[10px] uppercase tracking-wide text-[#6E798B]">
-                        Хранить копий
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={50}
-                        value={draftSettings.backup.keep}
-                        onChange={(e) =>
-                          setDraftSettings((prev) => ({
-                            ...prev,
-                            backup: { ...prev.backup, keep: Number(e.target.value) },
-                          }))
-                        }
-                        className="mt-1 w-full rounded-md border border-white/[0.08] bg-[#151A22] px-2 py-1 text-xs text-[#E8EDF4] tabular-nums outline-none focus:border-[#3B82F6]/60"
-                      />
-                    </label>
                   </div>
 
                   <div className="mt-3">
@@ -1509,10 +1463,7 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                     <Clock className="h-3.5 w-3.5 shrink-0" />
                     <span>
                       {draftSettings.backup.autoEnabled
-                        ? `Копия ${describeInterval(draftSettings.backup)} · храним ${Math.max(
-                            1,
-                            Math.min(50, draftSettings.backup.keep || 1)
-                          )} шт.`
+                        ? `Копия ${describeInterval(draftSettings.backup)} · одна, перезаписывается`
                         : 'Автосохранение выключено'}
                       {settings.backup.lastSavedAt
                         ? ` · последняя ${formatSnapshotStamp(settings.backup.lastSavedAt)}`
@@ -1536,7 +1487,7 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                 {snapshots.length > 0 && (
                   <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#151A22]">
                     <div className="flex items-center justify-between px-3.5 py-2 text-[10px] uppercase tracking-wide text-[#6E798B]">
-                      <span>Копии в локальной памяти</span>
+                      <span>Копия в локальной памяти</span>
                       <span className="tabular-nums">{snapshots.length}</span>
                     </div>
                     <ul className="divide-y divide-white/[0.06]">
@@ -1547,7 +1498,7 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                               {formatSnapshotStamp(snap.createdAt)}
                             </div>
                             <div className="text-[11px] text-[#8B95A5]">
-                              {snap.messages} сообщ. · {snap.files} файл.
+                              сообщений: {snap.messages} · файлов: {snap.files}
                               {snap.filesOmitted ? ' (без содержимого)' : ''} · {formatBytes(snap.bytes)} ·{' '}
                               {snap.reason === 'auto' ? 'авто' : 'вручную'} · {scopeSummary(snap.scope)}
                             </div>
@@ -1607,15 +1558,6 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                 )}
 
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleExportBackup()}
-                    disabled={isScopeEmpty(draftSettings.backup.scope)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181E27] px-3.5 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] disabled:opacity-50 transition-colors"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Экспортировать все данные (JSON)</span>
-                  </button>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -1681,7 +1623,10 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] px-4 py-3 sm:px-5">
+          <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] px-4 py-3 sm:px-5">
+            <div className="min-w-0 flex-1 truncate text-[11px] leading-tight text-[#93C5FD]" role="status">
+              {statusMsg}
+            </div>
             <button
               type="button"
               onClick={onClose}

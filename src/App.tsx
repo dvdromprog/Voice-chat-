@@ -52,7 +52,6 @@ import {
   getOrCreateProfile,
   loadMessagesForRoom,
   loadSettings,
-  pruneSnapshots,
   saveFileBlob,
   saveGroup,
   saveMessage,
@@ -967,7 +966,6 @@ export default function App() {
       running = true;
       try {
         const meta = await createSnapshot('auto', config.scope);
-        await pruneSnapshots(config.keep);
         const next = { ...settingsRef.current, backup: { ...config, lastSavedAt: meta.createdAt } };
         await saveSettings(next);
         if (!cancelled) setSettings(next);

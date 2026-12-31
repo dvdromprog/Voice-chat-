@@ -166,7 +166,6 @@ export interface BackupSettings {
   scope: BackupScope;
   interval: number; // Сколько единиц между копиями (1..999)
   unit: BackupUnit; // Часы, дни или недели — выбирает пользователь
-  keep: number; // Сколько копий хранить в локальной памяти
   lastSavedAt: number; // Метка последнего автосохранения, 0 — ещё не было
 }
 
@@ -315,7 +314,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     },
     interval: 1,
     unit: 'days',
-    keep: 7,
     lastSavedAt: 0,
   },
   updates: {

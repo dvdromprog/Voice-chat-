@@ -472,12 +472,6 @@ async function writeBackupData(data: LocalBackupData): Promise<BackupRestoreResu
   };
 }
 
-export async function exportLocalBackup(
-  scope?: Partial<BackupScope> | null
-): Promise<BackupExport> {
-  return serializeBackup(await collectBackup(scope));
-}
-
 export interface SnapshotMeta {
   id: string;
   createdAt: number;
@@ -498,6 +492,9 @@ function estimateBackupBytes(data: LocalBackupData): number {
   }).length;
 }
 
+// Одна копия на устройство: новая перезаписывает прежнюю (id фиксирован).
+const SNAPSHOT_ID = 'latest';
+
 export async function createSnapshot(
   reason: 'auto' | 'manual',
   scope?: Partial<BackupScope> | null
@@ -509,7 +506,7 @@ export async function createSnapshot(
     ? data
     : { ...data, files: data.files.map(({ blob: _blob, ...rest }) => rest) };
   const meta: SnapshotMeta = {
-    id: generateShortId('bk', 8),
+    id: SNAPSHOT_ID,
     createdAt: Date.now(),
     reason,
     scope: normalizeScope(scope),
@@ -522,7 +519,16 @@ export async function createSnapshot(
   };
 
   const db = await openDB();
+  // Копии, сохранённые прошлыми версиями (со случайными id), тоже вычищаем.
+  const staleKeys = (await reqToPromise(
+    db.transaction('backups', 'readonly').objectStore('backups').getAllKeys()
+  )) as string[];
   const tx = db.transaction(['backups', 'backupData'], 'readwrite');
+  for (const key of staleKeys) {
+    if (key === meta.id) continue;
+    tx.objectStore('backups').delete(key);
+    tx.objectStore('backupData').delete(key);
+  }
   tx.objectStore('backups').put(meta);
   tx.objectStore('backupData').put({ id: meta.id, data: stored });
   await txDone(tx);
@@ -562,15 +568,6 @@ export async function deleteSnapshot(id: string): Promise<void> {
   tx.objectStore('backups').delete(id);
   tx.objectStore('backupData').delete(id);
   await txDone(tx);
-}
-
-// Keep the newest `keep` copies and drop the rest.
-export async function pruneSnapshots(keep: number): Promise<number> {
-  const list = await listSnapshots();
-  const limit = Math.max(1, Math.min(50, Math.round(keep) || 1));
-  const stale = list.slice(limit);
-  for (const item of stale) await deleteSnapshot(item.id);
-  return stale.length;
 }
 
 export async function importLocalBackup(jsonText: string): Promise<BackupRestoreResult> {
