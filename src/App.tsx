@@ -65,7 +65,7 @@ import {
 import { StreamLevelMonitor, createMicStream } from './lib/audio';
 import { brandLogoUrl } from './lib/brand';
 import { VolnaP2PEngine } from './lib/p2p';
-import { parseInviteHash, clearInviteHash } from './lib/invite';
+import { parseInviteHash, parseJoinInput, clearInviteHash } from './lib/invite';
 import { MessageAttachment } from './components/MessageAttachment';
 import { VoiceStage } from './components/VoiceStage';
 import type { SettingsTab } from './components/SettingsModal';
@@ -733,7 +733,8 @@ export default function App() {
     setInspectorTab('p2p');
   };
 
-  const handleJoinByCode = async (name: string, signalCode: string, kind: RoomKind) => {
+  const handleJoinByCode = async (name: string, rawCode: string, kind: RoomKind) => {
+    const signalCode = parseJoinInput(rawCode)?.code ?? rawCode.trim();
     const existing = rooms.find((r) => r.signalCode === signalCode);
     if (existing) {
       if (existing.kind === 'dm') setSidebarView('dms');
@@ -874,7 +875,7 @@ export default function App() {
 
   return (
     <div
-      className="app-shell flex w-screen overflow-hidden bg-[#0E1116] text-[#E8EDF4]"
+      className="app-shell flex w-full overflow-hidden bg-[#0E1116] text-[#E8EDF4]"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -990,7 +991,7 @@ export default function App() {
         </nav>
 
         {/* Column 2: Rooms / Private P2P Chats */}
-        <aside className="flex h-full w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#11151B]">
+        <aside className="flex h-full w-[min(20rem,calc(100vw-3.75rem))] shrink-0 flex-col border-r border-white/[0.06] bg-[#11151B] md:w-60">
           {/* Header */}
           <div className="flex h-[52px] items-center justify-between border-b border-white/[0.06] px-3.5">
             <h1 className="truncate text-sm font-semibold text-[#E8EDF4]">
@@ -1282,7 +1283,7 @@ export default function App() {
         )}
 
         {/* Top Bar (slim 52px) */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-4">
+        <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-2.5 sm:gap-4 sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -1395,7 +1396,7 @@ export default function App() {
         )}
 
         {/* Messages area */}
-        <div className="volna-scroll min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 py-4">
+        <div className="volna-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-6 sm:py-4">
           {!activeRoom ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <p className="text-sm text-[#8B95A5]">Создайте группу, комнату или личный P2P-чат.</p>
@@ -1540,11 +1541,11 @@ export default function App() {
 
         {/* Composer */}
         {activeRoom && (
-          <div className="shrink-0 border-t border-white/[0.06] px-4 sm:px-6 py-3">
+          <div className="shrink-0 border-t border-white/[0.06] px-2.5 py-2 sm:px-6 sm:py-3">
             <div className="mx-auto max-w-3xl">
-              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#6E798B]">
-                <div className="flex items-center gap-2">
-                  <span>Передача файлов:</span>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-[#6E798B]">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="hidden sm:inline">Передача файлов:</span>
                   <button
                     type="button"
                     onClick={() => setUploadMode('p2p')}

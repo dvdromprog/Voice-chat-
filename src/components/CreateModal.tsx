@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Hash, Link2, Lock, Volume2, X } from 'lucide-react';
+import { ClipboardPaste, Hash, Link2, Lock, Volume2, X } from 'lucide-react';
 import { AVATAR_COLORS } from '../types/volna';
 import type { RoomKind } from '../types/volna';
+import { parseJoinInput } from '../lib/invite';
 
 export type CreateModalMode = 'group' | 'room' | 'dm' | 'join';
 
@@ -28,7 +29,7 @@ export function CreateModal({
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
   const [signalCode, setSignalCode] = useState('');
-  const [roomKind, setRoomKind] = useState<RoomKind>('text');
+  const [roomKind, setRoomKind] = useState<RoomKind>(mode === 'join' ? 'voice' : 'text');
   const [hostMode, setHostMode] = useState(false);
   const [color, setColor] = useState(AVATAR_COLORS[0]);
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +58,10 @@ export function CreateModal({
         if (!name.trim()) throw new Error('Введите имя собеседника или название чата.');
         await onCreateDm(name.trim(), signalCode.trim() || undefined);
       } else if (activeMode === 'join') {
-        const cleanCode = signalCode.trim();
-        if (cleanCode.length < 3) throw new Error('Введите корректный код комнаты.');
-        await onJoinByCode(name.trim() || cleanCode, cleanCode, roomKind);
+        const parsed = parseJoinInput(signalCode);
+        if (!parsed) throw new Error('Вставьте ссылку-приглашение или код комнаты.');
+        const kind = signalCode.includes('join=') ? parsed.kind : roomKind;
+        await onJoinByCode(parsed.code, parsed.code, kind);
       }
       onClose();
     } catch (err) {
@@ -71,13 +73,13 @@ export function CreateModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+      className="safe-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-[2px] sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="volna-scroll max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl">
-        <div className="flex h-14 items-center justify-between border-b border-white/[0.07] px-5">
+      <div className="volna-scroll max-h-full w-full max-w-md overflow-y-auto rounded-t-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl sm:max-h-[90vh] sm:rounded-2xl">
+        <div className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-white/[0.07] bg-[#11151B] px-4 sm:px-5">
           <h2 className="text-sm font-semibold text-[#E8EDF4]">
             {activeMode === 'group' && 'Новая группа'}
             {activeMode === 'room' && `Новая комната${groupName ? ` · ${groupName}` : ''}`}
@@ -98,10 +100,10 @@ export function CreateModal({
         <div className="flex gap-1 border-b border-white/[0.06] bg-[#0B0E13] px-4 py-2 overflow-x-auto">
           {(
             [
+              ['join', 'Войти по коду'],
               ['room', 'Комната'],
               ['dm', 'P2P-чат'],
               ['group', 'Группа'],
-              ['join', 'По коду'],
             ] as const
           ).map(([m, label]) => (
             <button
@@ -122,7 +124,7 @@ export function CreateModal({
           ))}
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-4 sm:p-5">
           {error && (
             <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
               {error}
@@ -175,12 +177,11 @@ export function CreateModal({
             </label>
           )}
 
-          <label className="block space-y-1.5">
+          <label className={`block space-y-1.5 ${activeMode === 'join' ? 'hidden' : ''}`}>
             <span className="text-xs text-[#8B95A5]">
               {activeMode === 'group' && 'Название группы'}
               {activeMode === 'room' && 'Название комнаты'}
               {activeMode === 'dm' && 'Имя собеседника'}
-              {activeMode === 'join' && 'Локальное название (необязательно)'}
             </span>
             <input
               type="text"
@@ -241,15 +242,42 @@ export function CreateModal({
                 <Link2 className="h-3.5 w-3.5" />
                 {activeMode === 'dm'
                   ? 'Общий код P2P (необязательно — создастся автоматически)'
-                  : 'Код комнаты (например volna-ab12cd-gen)'}
+                  : 'Ссылка-приглашение или код комнаты'}
               </span>
-              <input
-                type="text"
-                value={signalCode}
-                onChange={(e) => setSignalCode(e.target.value)}
-                placeholder="volna-xxxxxx"
-                className="w-full rounded-lg border border-white/[0.09] bg-[#0B0E13] px-3 py-2 font-mono text-xs text-[#E8EDF4] placeholder:text-[#556070]"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  autoFocus={activeMode === 'join'}
+                  value={signalCode}
+                  onChange={(e) => setSignalCode(e.target.value)}
+                  placeholder={
+                    activeMode === 'join' ? 'вставьте ссылку или код' : 'volna-xxxxxx'
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-white/[0.09] bg-[#0B0E13] px-3 py-2.5 font-mono text-xs text-[#E8EDF4] placeholder:text-[#556070]"
+                />
+                {activeMode === 'join' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const text = await navigator.clipboard.readText();
+                        if (text) setSignalCode(text.trim());
+                      } catch {
+                        setError('Не удалось прочитать буфер обмена — вставьте вручную.');
+                      }
+                    }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#151A22] text-[#8B95A5] transition-colors hover:text-white"
+                    title="Вставить из буфера"
+                  >
+                    <ClipboardPaste className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              {activeMode === 'join' && (
+                <span className="block text-[11px] leading-relaxed text-[#6E798B]">
+                  Подойдёт и ссылка вида …/#join=volna-ab12cd-gen, и сам код.
+                </span>
+              )}
             </label>
           )}
 
@@ -273,7 +301,7 @@ export function CreateModal({
               disabled={busy}
               className="rounded-lg bg-[#3B82F6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2563EB] disabled:opacity-50 transition-colors"
             >
-              {activeMode === 'join' ? 'Войти' : 'Создать'}
+              {activeMode === 'join' ? 'Войти в комнату' : 'Создать'}
             </button>
           </div>
         </form>

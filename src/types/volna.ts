@@ -249,7 +249,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     preferIpfsOverThresholdBytes: 5 * 1024 * 1024, // 5 MB
   },
   useSignalingRelay: true,
-  iceServers: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
+  iceServers: [
+    'stun:stun.l.google.com:19302',
+    'stun:stun1.l.google.com:19302',
+    'stun:stun.cloudflare.com:3478',
+    // port 443 gets through firewalls that block everything else
+    'stun:stun.cloudflare.com:443',
+  ],
   signalServerUrl: '',
   updates: {
     autoCheck: true,

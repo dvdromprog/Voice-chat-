@@ -124,10 +124,10 @@ export function VoiceStage({
   const preset = AUDIO_PRESETS[audioSettings.preset];
 
   return (
-    <div className="border-b border-white/[0.07] bg-[#0B0E13] px-5 py-5">
+    <div className="border-b border-white/[0.07] bg-[#0B0E13] px-3 py-3 sm:px-5 sm:py-5">
       <div className="mx-auto max-w-4xl">
         {/* Top strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-4 sm:gap-3">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-[#E8EDF4] truncate">
               {room.name}
@@ -143,26 +143,26 @@ export function VoiceStage({
               <span aria-hidden="true">·</span>
               <span>{audioSettings.inputMode === 'ptt' ? `Рация (${audioSettings.pttKey})` : 'Голосовая активация'}</span>
               {audioSettings.dtx && (
-                <>
+                <span className="hidden sm:inline-flex items-center gap-2">
                   <span aria-hidden="true">·</span>
                   <span>DTX</span>
-                </>
+                </span>
               )}
               {audioSettings.fec && (
-                <>
+                <span className="hidden sm:inline-flex items-center gap-2">
                   <span aria-hidden="true">·</span>
                   <span>FEC</span>
-                </>
+                </span>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
             {!inVoice && (
               <button
                 type="button"
                 onClick={() => void handleToggleMicTest()}
-                className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                className={`flex-1 rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors whitespace-nowrap sm:flex-none sm:px-3 sm:text-xs ${
                   testingMic
                     ? 'border-[#3B82F6]/50 bg-[#3B82F6]/15 text-[#93C5FD]'
                     : 'border-white/[0.08] bg-[#151A22] text-[#D1D8E2] hover:bg-[#1D2430]'
@@ -174,7 +174,7 @@ export function VoiceStage({
             <button
               type="button"
               onClick={onOpenAudioSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-white/[0.08] bg-[#151A22] text-[#D1D8E2] hover:bg-[#1D2430] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#151A22] px-2 py-2 text-[11px] font-medium text-[#D1D8E2] transition-colors hover:bg-[#1D2430] whitespace-nowrap sm:flex-none sm:px-3 sm:text-xs"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span>Звук</span>
@@ -205,17 +205,17 @@ export function VoiceStage({
         )}
 
         {/* Participant tiles */}
-        <div className="volna-scroll grid max-h-[46vh] grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
+        <div className="volna-scroll grid max-h-[34vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:max-h-[46vh] sm:grid-cols-2 sm:gap-3 md:grid-cols-3">
           {/* Self tile */}
           <div
-            className={`flex flex-col items-center justify-center rounded-xl border p-4 transition-colors ${
+            className={`flex items-center gap-3 rounded-xl border p-2.5 transition-colors sm:flex-col sm:justify-center sm:p-4 ${
               inVoice && localSpeaking && !muted
                 ? 'border-[#22C55E]/70 bg-[#121A16]'
                 : 'border-white/[0.07] bg-[#12161D]'
             }`}
           >
             <div
-              className="relative flex h-14 w-14 items-center justify-center rounded-full text-base font-semibold text-white transition-transform"
+              className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white transition-transform sm:h-14 sm:w-14 sm:text-base"
               style={{
                 backgroundColor: profile.avatarColor,
                 boxShadow:
@@ -231,10 +231,11 @@ export function VoiceStage({
                 </span>
               )}
             </div>
-            <div className="mt-2.5 text-sm font-medium text-[#E8EDF4] truncate max-w-full">
+            <div className="min-w-0 sm:mt-2.5">
+            <div className="truncate text-sm font-medium text-[#E8EDF4] sm:max-w-full">
               {profile.name} <span className="text-[#6E798B]">(вы)</span>
             </div>
-            <div className="mt-1 text-xs text-[#8B95A5]">
+            <div className="mt-0.5 text-xs text-[#8B95A5] sm:mt-1">
               {!inVoice
                 ? 'Не в голосе'
                 : muted
@@ -246,13 +247,14 @@ export function VoiceStage({
                       : 'В эфире'}
             </div>
             {inVoice && !muted && (
-              <div className="mt-2.5 h-1 w-24 overflow-hidden rounded-full bg-white/[0.08]">
+              <div className="mt-1.5 h-1 w-20 overflow-hidden rounded-full bg-white/[0.08] sm:mt-2.5 sm:w-24">
                 <div
                   className="h-full bg-[#22C55E] origin-left transition-transform duration-75"
                   style={{ transform: `scaleX(${Math.max(0.02, localLevel)})` }}
                 />
               </div>
             )}
+            </div>
           </div>
 
           {/* Connected peers */}
@@ -318,26 +320,26 @@ export function VoiceStage({
           })}
 
           {voicePeers.length === 0 && (
-            <div className="sm:col-span-1 md:col-span-2 flex flex-col justify-center rounded-xl border border-dashed border-white/[0.1] bg-[#0F1319] p-4">
+            <div className="hidden flex-col justify-center rounded-xl border border-dashed border-white/[0.1] bg-[#0F1319] p-3 sm:col-span-1 sm:flex sm:p-4 md:col-span-2">
               <div className="text-sm font-medium text-[#D1D8E2]">
                 Ожидание участников по P2P
               </div>
               <p className="mt-1 text-xs leading-relaxed text-[#8B95A5]">
-                Откройте панель «P2P и защита» справа, чтобы передать код комнаты или
-                создать прямое приглашение Offer/Answer без участия сервера. Голос передаётся напрямую между устройствами.
+                Нажмите «P2P» в шапке комнаты, чтобы отправить другу ссылку-приглашение
+                или код. Голос идёт напрямую между устройствами, без сервера.
               </p>
             </div>
           )}
         </div>
 
         {/* Controls & Real WebRTC Audio Telemetry */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+          <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:items-center">
             {!inVoice ? (
               <button
                 type="button"
                 onClick={onJoinVoice}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#22C55E] px-4 py-2 text-sm font-semibold text-[#06130B] hover:bg-[#16A34A] transition-colors whitespace-nowrap shrink-0"
+                className="col-span-3 inline-flex items-center justify-center gap-2 rounded-lg bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-[#06130B] transition-colors hover:bg-[#16A34A] sm:col-span-1 sm:w-auto sm:py-2"
               >
                 <Headphones className="h-4 w-4" />
                 <span>Подключиться к голосу</span>
@@ -347,34 +349,34 @@ export function VoiceStage({
                 <button
                   type="button"
                   onClick={onToggleMute}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`flex flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors sm:flex-row sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm ${
                     muted
                       ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-[#FCA5A5] hover:bg-[#EF4444]/25'
                       : 'border-white/[0.1] bg-[#181E27] text-[#E8EDF4] hover:bg-[#222A36]'
                   }`}
                 >
                   {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                  <span>{muted ? 'Включить микрофон' : 'Микрофон'}</span>
+                  <span className="truncate">{muted ? 'Вкл. микро' : 'Микрофон'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onToggleDeafen}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`flex flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors sm:flex-row sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm ${
                     deafened
                       ? 'border-[#EF4444]/40 bg-[#EF4444]/15 text-[#FCA5A5] hover:bg-[#EF4444]/25'
                       : 'border-white/[0.1] bg-[#181E27] text-[#E8EDF4] hover:bg-[#222A36]'
                   }`}
                 >
                   {deafened ? <HeadphoneOff className="h-4 w-4" /> : <Headphones className="h-4 w-4" />}
-                  <span>{deafened ? 'Звук выкл.' : 'Наушники'}</span>
+                  <span className="truncate">{deafened ? 'Звук выкл.' : 'Наушники'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onLeaveVoice}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#EF4444] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#DC2626] transition-colors whitespace-nowrap shrink-0"
+                  className="flex flex-col items-center justify-center gap-1 rounded-lg bg-[#EF4444] px-2 py-2 text-[11px] font-medium text-white transition-colors hover:bg-[#DC2626] sm:flex-row sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm"
                 >
                   <PhoneOff className="h-4 w-4" />
-                  <span>Отключиться</span>
+                  <span className="truncate">Отключиться</span>
                 </button>
               </>
             )}
