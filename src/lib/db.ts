@@ -1,6 +1,7 @@
 import { AVATAR_COLORS, DEFAULT_SETTINGS } from '../types/volna';
 import type {
   AppSettings,
+  BackupScope,
   GroupSpace,
   Room,
   StoredMessageRecord,
@@ -332,6 +333,7 @@ export interface BackupFileRecord {
 export interface LocalBackupData {
   format: 'volna-local-backup-v1';
   exportedAt: number;
+  scope?: BackupScope;
   profile?: UserProfile;
   settings?: AppSettings;
   groups: GroupSpace[];
@@ -376,26 +378,53 @@ function base64ToBlob(data: string, mimeType: string): Blob {
 // Every request must be queued in the same task: awaiting one read before
 // opening the next lets WebKit commit the transaction (TransactionInactiveError),
 // which is why the export button used to do nothing in the packaged app.
-async function collectBackup(includeFiles: boolean): Promise<LocalBackupData> {
+const FULL_SCOPE: BackupScope = {
+  profile: true,
+  settings: true,
+  groups: true,
+  rooms: true,
+  messages: true,
+  files: true,
+};
+
+export function normalizeScope(scope?: Partial<BackupScope> | null): BackupScope {
+  return { ...FULL_SCOPE, ...(scope || {}) };
+}
+
+async function collectBackup(scopeInput?: Partial<BackupScope> | null): Promise<LocalBackupData> {
+  const scope = normalizeScope(scopeInput);
   const db = await openDB();
-  const stores = includeFiles
-    ? ['kv', 'groups', 'rooms', 'messages', 'files']
-    : ['kv', 'groups', 'rooms', 'messages'];
+  const stores = ['kv'];
+  if (scope.groups) stores.push('groups');
+  if (scope.rooms) stores.push('rooms');
+  if (scope.messages) stores.push('messages');
+  if (scope.files) stores.push('files');
   const tx = db.transaction(stores, 'readonly');
   const kv = tx.objectStore('kv');
   const [profile, settings, groups, rooms, messages, files] = await Promise.all([
-    reqToPromise<UserProfile | undefined>(kv.get('profile')),
-    reqToPromise<AppSettings | undefined>(kv.get('settings')),
-    reqToPromise<GroupSpace[]>(tx.objectStore('groups').getAll()),
-    reqToPromise<Room[]>(tx.objectStore('rooms').getAll()),
-    reqToPromise<StoredMessageRecord[]>(tx.objectStore('messages').getAll()),
-    includeFiles
+    scope.profile
+      ? reqToPromise<UserProfile | undefined>(kv.get('profile'))
+      : Promise.resolve<UserProfile | undefined>(undefined),
+    scope.settings
+      ? reqToPromise<AppSettings | undefined>(kv.get('settings'))
+      : Promise.resolve<AppSettings | undefined>(undefined),
+    scope.groups
+      ? reqToPromise<GroupSpace[]>(tx.objectStore('groups').getAll())
+      : Promise.resolve<GroupSpace[]>([]),
+    scope.rooms
+      ? reqToPromise<Room[]>(tx.objectStore('rooms').getAll())
+      : Promise.resolve<Room[]>([]),
+    scope.messages
+      ? reqToPromise<StoredMessageRecord[]>(tx.objectStore('messages').getAll())
+      : Promise.resolve<StoredMessageRecord[]>([]),
+    scope.files
       ? reqToPromise<BackupFileRecord[]>(tx.objectStore('files').getAll())
       : Promise.resolve<BackupFileRecord[]>([]),
   ]);
   return {
     format: 'volna-local-backup-v1',
     exportedAt: Date.now(),
+    scope,
     profile,
     settings,
     groups,
@@ -443,14 +472,17 @@ async function writeBackupData(data: LocalBackupData): Promise<BackupRestoreResu
   };
 }
 
-export async function exportLocalBackup(): Promise<BackupExport> {
-  return serializeBackup(await collectBackup(true));
+export async function exportLocalBackup(
+  scope?: Partial<BackupScope> | null
+): Promise<BackupExport> {
+  return serializeBackup(await collectBackup(scope));
 }
 
 export interface SnapshotMeta {
   id: string;
   createdAt: number;
   reason: 'auto' | 'manual';
+  scope: BackupScope;
   bytes: number;
   messages: number;
   rooms: number;
@@ -466,8 +498,11 @@ function estimateBackupBytes(data: LocalBackupData): number {
   }).length;
 }
 
-export async function createSnapshot(reason: 'auto' | 'manual'): Promise<SnapshotMeta> {
-  const data = await collectBackup(true);
+export async function createSnapshot(
+  reason: 'auto' | 'manual',
+  scope?: Partial<BackupScope> | null
+): Promise<SnapshotMeta> {
+  const data = await collectBackup(scope);
   const fileBytes = data.files.reduce((sum, file) => sum + file.size, 0);
   const includeBlobs = fileBytes <= MAX_INLINE_FILE_BYTES;
   const stored: LocalBackupData = includeBlobs
@@ -477,6 +512,7 @@ export async function createSnapshot(reason: 'auto' | 'manual'): Promise<Snapsho
     id: generateShortId('bk', 8),
     createdAt: Date.now(),
     reason,
+    scope: normalizeScope(scope),
     bytes: estimateBackupBytes(stored) + (includeBlobs ? fileBytes : 0),
     messages: data.messages.length,
     rooms: data.rooms.length,

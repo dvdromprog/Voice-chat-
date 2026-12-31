@@ -52,9 +52,12 @@ import {
 } from '../lib/db';
 import type { SnapshotMeta } from '../lib/db';
 import {
+  BACKUP_SCOPE_FIELDS,
   describeInterval,
   formatSnapshotStamp,
+  isScopeEmpty,
   saveJsonFile,
+  scopeSummary,
   snapshotFileName,
 } from '../lib/backup';
 import { generateIdentityKeyPair } from '../lib/crypto';
@@ -129,7 +132,20 @@ export function SettingsModal({
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMessage] = useState<string | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
+  // Один таймер на все сообщения: иначе старое «Сохранить» гасит свежий статус.
+  const setStatusMsg = (message: string | null, ttl = 3200) => {
+    if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = null;
+    setStatusMessage(message);
+    if (message) {
+      statusTimerRef.current = window.setTimeout(() => {
+        setStatusMessage(null);
+        statusTimerRef.current = null;
+      }, ttl);
+    }
+  };
   const [iceText, setIceText] = useState(() => settings.iceServers.join('\n'));
   const [iceProbe, setIceProbe] = useState<{
     running: boolean;
@@ -282,8 +298,7 @@ export function SettingsModal({
     if (trimmedName !== profile.name || avatarColor !== profile.avatarColor) {
       await onSaveProfile({ ...profile, name: trimmedName, avatarColor });
     }
-    setStatusMsg('Настройки сохранены локально.');
-    setTimeout(() => setStatusMsg(null), 2200);
+    setStatusMsg('Настройки сохранены локально.', 2200);
   };
 
   const handleTestKubo = async () => {
@@ -304,7 +319,7 @@ export function SettingsModal({
 
   const handleExportBackup = async () => {
     try {
-      const { json, omittedFileBytes } = await exportLocalBackup();
+      const { json, omittedFileBytes } = await exportLocalBackup(draftSettings.backup.scope);
       const res = await saveJsonFile(snapshotFileName(Date.now()), json);
       setStatusMsg(
         res === 'cancelled'
@@ -321,7 +336,7 @@ export function SettingsModal({
   const handleCreateSnapshot = async () => {
     setSnapshotBusy(true);
     try {
-      const meta = await createSnapshot('manual');
+      const meta = await createSnapshot('manual', draftSettings.backup.scope);
       const removed = await pruneSnapshots(draftSettings.backup.keep);
       await onSaveSettings({
         ...settings,
@@ -1451,6 +1466,45 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                     </label>
                   </div>
 
+                  <div className="mt-3">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wide text-[#6E798B]">
+                        Что сохранять
+                      </span>
+                      <span className="text-[10px] text-[#6E798B]">
+                        {scopeSummary(draftSettings.backup.scope)}
+                      </span>
+                    </div>
+                    <div
+                      className={`grid gap-1.5 sm:grid-cols-2 ${
+                        draftSettings.backup.autoEnabled ? '' : 'pointer-events-none opacity-40'
+                      }`}
+                    >
+                      {BACKUP_SCOPE_FIELDS.map((field) => (
+                        <BackupScopeToggle
+                          key={field.key}
+                          label={field.label}
+                          hint={field.hint}
+                          checked={draftSettings.backup.scope[field.key]}
+                          onChange={(value) =>
+                            setDraftSettings((prev) => ({
+                              ...prev,
+                              backup: {
+                                ...prev.backup,
+                                scope: { ...prev.backup.scope, [field.key]: value },
+                              },
+                            }))
+                          }
+                        />
+                      ))}
+                    </div>
+                    {isScopeEmpty(draftSettings.backup.scope) && (
+                      <p className="mt-1.5 text-[11px] text-[#FCA5A5]">
+                        Выберите хотя бы один пункт — иначе копия будет пустой.
+                      </p>
+                    )}
+                  </div>
+
                   <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#8B95A5]">
                     <Clock className="h-3.5 w-3.5 shrink-0" />
                     <span>
@@ -1470,7 +1524,7 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                     <button
                       type="button"
                       onClick={() => void handleCreateSnapshot()}
-                      disabled={snapshotBusy}
+                      disabled={snapshotBusy || isScopeEmpty(draftSettings.backup.scope)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#3B82F6]/40 bg-[#3B82F6]/15 px-3 py-1.5 text-xs font-medium text-[#93C5FD] hover:bg-[#3B82F6]/25 disabled:opacity-50 transition-colors"
                     >
                       <Save className="h-3.5 w-3.5" />
@@ -1495,7 +1549,7 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                             <div className="text-[11px] text-[#8B95A5]">
                               {snap.messages} сообщ. · {snap.files} файл.
                               {snap.filesOmitted ? ' (без содержимого)' : ''} · {formatBytes(snap.bytes)} ·{' '}
-                              {snap.reason === 'auto' ? 'авто' : 'вручную'}
+                              {snap.reason === 'auto' ? 'авто' : 'вручную'} · {scopeSummary(snap.scope)}
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
@@ -1556,7 +1610,8 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                   <button
                     type="button"
                     onClick={() => void handleExportBackup()}
-                    className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181E27] px-3.5 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] transition-colors"
+                    disabled={isScopeEmpty(draftSettings.backup.scope)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181E27] px-3.5 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] disabled:opacity-50 transition-colors"
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span>Экспортировать все данные (JSON)</span>
@@ -1645,5 +1700,43 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
         </div>
       </div>
     </div>
+  );
+}
+
+function BackupScopeToggle({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#0F1319] px-2.5 py-1.5">
+      <span className="min-w-0">
+        <span className="block truncate text-[11px] font-medium text-[#E8EDF4]">{label}</span>
+        <span className="block truncate text-[10px] text-[#6E798B]">{hint}</span>
+      </span>
+      <span
+        className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${
+          checked ? 'bg-[#3B82F6]' : 'bg-white/15'
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${
+            checked ? 'left-3.5' : 'left-0.5'
+          }`}
+        />
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="sr-only"
+      />
+    </label>
   );
 }

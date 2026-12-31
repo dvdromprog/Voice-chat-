@@ -43,7 +43,7 @@ import {
   encryptText,
   generateShortId,
 } from './lib/crypto';
-import { backupIntervalMs } from './lib/backup';
+import { backupIntervalMs, isScopeEmpty } from './lib/backup';
 import {
   clearRoomMessages,
   createSnapshot,
@@ -962,10 +962,11 @@ export default function App() {
     const runBackup = async () => {
       const config = settingsRef.current.backup;
       if (!config?.autoEnabled || running) return;
+      if (isScopeEmpty(config.scope)) return;
       if (config.lastSavedAt && Date.now() - config.lastSavedAt < backupIntervalMs(config)) return;
       running = true;
       try {
-        const meta = await createSnapshot('auto');
+        const meta = await createSnapshot('auto', config.scope);
         await pruneSnapshots(config.keep);
         const next = { ...settingsRef.current, backup: { ...config, lastSavedAt: meta.createdAt } };
         await saveSettings(next);

@@ -1,5 +1,30 @@
 import { IS_PACKAGED_APP } from './updater';
-import type { BackupSettings } from '../types/volna';
+import type { BackupScope, BackupSettings } from '../types/volna';
+
+export const BACKUP_SCOPE_FIELDS: Array<{
+  key: keyof BackupScope;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'profile', label: 'Профиль и ключи', hint: 'имя, аватар, ключи ECDH' },
+  { key: 'settings', label: 'Настройки', hint: 'звук, сеть, SFU, IPFS' },
+  { key: 'groups', label: 'Группы', hint: 'список групп' },
+  { key: 'rooms', label: 'Комнаты', hint: 'текстовые и голосовые' },
+  { key: 'messages', label: 'Сообщения', hint: 'история переписки' },
+  { key: 'files', label: 'Файлы кэша', hint: 'вложения до 32 МБ' },
+];
+
+export function isScopeEmpty(scope: BackupScope): boolean {
+  return !BACKUP_SCOPE_FIELDS.some((field) => scope[field.key]);
+}
+
+export function scopeSummary(scope?: Partial<BackupScope> | null): string {
+  if (!scope) return 'все данные';
+  const picked = BACKUP_SCOPE_FIELDS.filter((field) => scope[field.key]);
+  if (picked.length === 0) return 'ничего не выбрано';
+  if (picked.length === BACKUP_SCOPE_FIELDS.length) return 'все данные';
+  return picked.map((field) => field.label.toLowerCase()).join(', ');
+}
 
 const UNIT_MS: Record<BackupSettings['unit'], number> = {
   hours: 3_600_000,

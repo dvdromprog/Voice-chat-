@@ -152,8 +152,18 @@ export interface SfuSettings {
 
 export type BackupUnit = 'hours' | 'days' | 'weeks';
 
+export interface BackupScope {
+  profile: boolean; // Профиль и ключи шифрования
+  settings: boolean; // Настройки приложения
+  groups: boolean; // Группы
+  rooms: boolean; // Комнаты и чаты
+  messages: boolean; // Сообщения
+  files: boolean; // Файлы кэша
+}
+
 export interface BackupSettings {
   autoEnabled: boolean;
+  scope: BackupScope;
   interval: number; // Сколько единиц между копиями (1..999)
   unit: BackupUnit; // Часы, дни или недели — выбирает пользователь
   keep: number; // Сколько копий хранить в локальной памяти
@@ -295,6 +305,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   backup: {
     autoEnabled: true,
+    scope: {
+      profile: true,
+      settings: true,
+      groups: true,
+      rooms: true,
+      messages: true,
+      files: true,
+    },
     interval: 1,
     unit: 'days',
     keep: 7,
