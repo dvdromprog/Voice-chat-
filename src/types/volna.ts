@@ -137,7 +137,10 @@ export interface UpdateSettings {
   githubToken: string; // Optional PAT for private-repo release checks; stored only on this device
 }
 
+export type BrandLogoId = 'neon-tube' | 'glitch' | 'circuit';
+
 export interface AppSettings {
+  logo: BrandLogoId;
   audio: AudioSettings;
   ipfs: IpfsSettings;
   useSignalingRelay: boolean;
@@ -225,6 +228,7 @@ export const DEFAULT_IPFS_GATEWAYS = [
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  logo: 'neon-tube',
   audio: {
     preset: 'voice',
     inputMode: 'vad',

@@ -112,6 +112,7 @@ export async function loadSettings(): Promise<AppSettings> {
     | undefined;
   if (!stored) return DEFAULT_SETTINGS;
   return {
+    logo: stored.logo ?? DEFAULT_SETTINGS.logo,
     audio: { ...DEFAULT_SETTINGS.audio, ...(stored.audio || {}) },
     ipfs: { ...DEFAULT_SETTINGS.ipfs, ...(stored.ipfs || {}) },
     useSignalingRelay:

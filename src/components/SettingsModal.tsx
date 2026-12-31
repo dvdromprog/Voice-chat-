@@ -8,6 +8,7 @@ import {
   Headphones,
   Loader2,
   Mic,
+  Palette,
   RefreshCw,
   Server,
   Shield,
@@ -37,11 +38,18 @@ import {
   wipeAllLocalData,
 } from '../lib/db';
 import { generateIdentityKeyPair } from '../lib/crypto';
+import { BRAND_LOGOS, brandLogoUrl } from '../lib/brand';
 import { formatBytes, testKuboConnection } from '../lib/ipfs';
 import { APP_VERSION, checkForUpdates, openExternal } from '../lib/updater';
 import type { UpdateInfo } from '../lib/updater';
 
-export type SettingsTab = 'audio' | 'ipfs' | 'network' | 'profile' | 'storage';
+export type SettingsTab =
+  | 'audio'
+  | 'logo'
+  | 'ipfs'
+  | 'network'
+  | 'profile'
+  | 'storage';
 
 interface SettingsModalProps {
   initialTab?: SettingsTab;
@@ -241,6 +249,7 @@ export function SettingsModal({
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof Mic }> = [
     { id: 'audio', label: 'Аудио и задержка', icon: Headphones },
+    { id: 'logo', label: 'Логотип', icon: Palette },
     { id: 'ipfs', label: 'IPFS и файлы', icon: Globe },
     { id: 'profile', label: 'Профиль и ключи', icon: Shield },
     { id: 'network', label: 'Сервер и обновления', icon: Server },
@@ -626,6 +635,65 @@ export function SettingsModal({
                       className="h-4 w-4 accent-[#3B82F6]"
                     />
                   </label>
+                </section>
+              </>
+            )}
+
+            {tab === 'logo' && (
+              <>
+                <section className="space-y-2.5">
+                  <div className="text-xs font-semibold text-[#E8EDF4]">
+                    Значок приложения
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {BRAND_LOGOS.map((logo) => {
+                      const active = draftSettings.logo === logo.id;
+                      return (
+                        <button
+                          key={logo.id}
+                          type="button"
+                          onClick={() =>
+                            setDraftSettings((prev) => ({ ...prev, logo: logo.id }))
+                          }
+                          className={`rounded-xl border p-3 text-left transition-colors ${
+                            active
+                              ? 'border-[#3B82F6] bg-[#3B82F6]/10'
+                              : 'border-white/[0.07] bg-[#151A22] hover:bg-[#1A202A]'
+                          }`}
+                        >
+                          <div className="flex h-20 items-center justify-center rounded-lg bg-[#0B0E13]">
+                            <img
+                              src={brandLogoUrl(logo.id)}
+                              alt={logo.name}
+                              className="h-14 w-14"
+                            />
+                          </div>
+                          <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-[#E8EDF4]">
+                            <span>{logo.name}</span>
+                            {active && <Check className="h-3.5 w-3.5 text-[#3B82F6]" />}
+                          </div>
+                          <div className="mt-0.5 text-[11px] leading-snug text-[#8B95A5]">
+                            {logo.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="space-y-2 rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5">
+                  <div className="text-xs font-semibold text-[#E8EDF4]">
+                    Так значок выглядит в левом рельсе
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#151B24]">
+                      <img src={brandLogoUrl(draftSettings.logo)} alt="" className="h-7 w-7" />
+                    </span>
+                    <span className="text-[11px] leading-snug text-[#8B95A5]">
+                      Настоящий размер — 28 px. Значок применяется после «Сохранить»
+                      и остаётся при следующем запуске.
+                    </span>
+                  </div>
                 </section>
               </>
             )}
