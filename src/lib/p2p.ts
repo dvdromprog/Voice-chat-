@@ -27,6 +27,12 @@ import { HostMixer } from './host-mixer';
 
 const FILE_CHUNK_SIZE = 16 * 1024; // 16KB encrypted chunks keep RAM low & prevent SCTP stalls
 
+// RTCSessionDescription is not structured-cloneable, so it cannot be posted to a
+// BroadcastChannel (the same-origin signaling fallback) as-is.
+function plainDescription(desc: RTCSessionDescription | null): RTCSessionDescriptionInit | null {
+  return desc ? { type: desc.type, sdp: desc.sdp } : null;
+}
+
 interface WireTextMessage {
   kind: 'msg';
   id: string;
@@ -671,7 +677,7 @@ export class VolnaP2PEngine {
     await slot.pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
 
     this.sendSignal(roomSignalCode, remote.peerId, {
-      sdp: slot.pc.localDescription,
+      sdp: plainDescription(slot.pc.localDescription),
       name: this.profile.name,
       avatarColor: this.profile.avatarColor,
       fingerprint: this.profile.fingerprint,
@@ -727,7 +733,7 @@ export class VolnaP2PEngine {
         await slot.pc.setLocalDescription({ type: answer.type, sdp: tunedAnswerSdp });
 
         this.sendSignal(roomSignalCode, fromPeerId, {
-          sdp: slot.pc.localDescription,
+          sdp: plainDescription(slot.pc.localDescription),
           name: this.profile.name,
           avatarColor: this.profile.avatarColor,
           fingerprint: this.profile.fingerprint,
@@ -1033,7 +1039,7 @@ export class VolnaP2PEngine {
         const tunedSdp = offer.sdp ? tuneOpusSdp(offer.sdp, this.settings.audio) : undefined;
         await slot.pc.setLocalDescription({ type: offer.type, sdp: tunedSdp });
         this.sendSignal(roomSignalCode, slot.peerId, {
-          sdp: slot.pc.localDescription,
+          sdp: plainDescription(slot.pc.localDescription),
           name: this.profile.name,
           avatarColor: this.profile.avatarColor,
           fingerprint: this.profile.fingerprint,

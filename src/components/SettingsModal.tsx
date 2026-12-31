@@ -407,9 +407,9 @@ export function SettingsModal({
                 </section>
 
                 <section className="space-y-2.5 rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="text-xs font-semibold text-[#E8EDF4]">Режим ввода и порог</div>
-                    <div className="flex items-center gap-1 rounded-lg bg-[#0B0E13] p-0.5">
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0B0E13] p-0.5 sm:flex sm:items-center">
                       <button
                         type="button"
                         onClick={() =>
@@ -418,7 +418,7 @@ export function SettingsModal({
                             audio: { ...prev.audio, inputMode: 'vad' },
                           }))
                         }
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                        className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors sm:py-1 ${
                           draftSettings.audio.inputMode === 'vad'
                             ? 'bg-[#1F2735] text-white'
                             : 'text-[#8B95A5]'
@@ -434,7 +434,7 @@ export function SettingsModal({
                             audio: { ...prev.audio, inputMode: 'ptt' },
                           }))
                         }
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                        className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors sm:py-1 ${
                           draftSettings.audio.inputMode === 'ptt'
                             ? 'bg-[#1F2735] text-white'
                             : 'text-[#8B95A5]'
@@ -446,7 +446,7 @@ export function SettingsModal({
                   </div>
 
                   {draftSettings.audio.inputMode === 'ptt' ? (
-                    <div className="flex items-center justify-between pt-1 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                       <span className="text-[#8B95A5]">Клавиша передачи (вне поля ввода)</span>
                       <select
                         value={draftSettings.audio.pttKey}
@@ -734,13 +734,13 @@ export function SettingsModal({
 
                 <div className="space-y-2">
                   <div className="text-xs text-[#8B95A5]">Цвет аватара</div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid grid-cols-8 gap-1.5">
                     {AVATAR_COLORS.map((c) => (
                       <button
                         key={c}
                         type="button"
                         onClick={() => setAvatarColor(c)}
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-transform ${
+                        className={`flex aspect-square w-full items-center justify-center rounded-lg transition-transform ${
                           avatarColor === c ? 'ring-2 ring-white scale-105' : 'opacity-80 hover:opacity-100'
                         }`}
                         style={{ backgroundColor: c }}
@@ -753,13 +753,13 @@ export function SettingsModal({
                 </div>
 
                 <section className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <span className="text-[#8B95A5]">Идентификатор узла</span>
-                    <span className="font-mono text-[#E8EDF4]">{profile.peerId}</span>
+                    <span className="min-w-0 break-all font-mono text-[#E8EDF4]">{profile.peerId}</span>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <span className="text-[#8B95A5]">Отпечаток ключа ECDH P-256</span>
-                    <span className="font-mono text-[#22C55E]">{profile.fingerprint}</span>
+                    <span className="min-w-0 break-all font-mono text-[#22C55E]">{profile.fingerprint}</span>
                   </div>
                   <div className="border-t border-white/[0.06] pt-2.5">
                     {!confirmRegen ? (
@@ -904,25 +904,19 @@ export function SettingsModal({
 
             {tab === 'storage' && (
               <>
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3">
-                    <div className="text-[11px] text-[#8B95A5]">Занято в браузере</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
-                      {storageStats ? formatBytes(storageStats.usageBytes) : '—'}
+                <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#151A22] px-3.5">
+                  {[
+                    { label: 'Занято в браузере', value: storageStats ? formatBytes(storageStats.usageBytes) : '—' },
+                    { label: 'Сообщений (E2EE)', value: storageStats ? storageStats.messageCount : '—' },
+                    { label: 'Файлов в кэше', value: storageStats ? storageStats.fileCount : '—' },
+                  ].map((row) => (
+                    <div key={row.label} className="flex items-center justify-between gap-3 py-2.5">
+                      <span className="min-w-0 text-xs text-[#8B95A5]">{row.label}</span>
+                      <span className="shrink-0 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
+                        {row.value}
+                      </span>
                     </div>
-                  </div>
-                  <div className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3">
-                    <div className="text-[11px] text-[#8B95A5]">Сообщений (E2EE)</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
-                      {storageStats ? storageStats.messageCount : '—'}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3">
-                    <div className="text-[11px] text-[#8B95A5]">Файлов в кэше</div>
-                    <div className="mt-1 font-mono text-sm font-semibold text-[#E8EDF4] tabular-nums">
-                      {storageStats ? storageStats.fileCount : '—'}
-                    </div>
-                  </div>
+                  ))}
                 </div>
 
                 <label className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5 text-xs cursor-pointer">
@@ -978,7 +972,7 @@ export function SettingsModal({
                 </div>
 
                 <div className="border-t border-white/[0.06] pt-4">
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#EF4444]/25 bg-[#EF4444]/5 p-3.5">
+                  <div className="flex flex-col gap-3 rounded-xl border border-[#EF4444]/25 bg-[#EF4444]/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FCA5A5]">
                         <HardDrive className="h-3.5 w-3.5" />
@@ -992,24 +986,24 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={() => setConfirmWipe(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#EF4444]/20 px-3 py-2 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/30 shrink-0"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#EF4444]/20 px-3 py-2 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/30 sm:w-auto sm:shrink-0"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Удалить</span>
                       </button>
                     ) : (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
                         <button
                           type="button"
                           onClick={() => void handleWipeAll()}
-                          className="rounded-lg bg-[#EF4444] px-3 py-1.5 text-xs font-medium text-white"
+                          className="flex-1 rounded-lg bg-[#EF4444] px-3 py-2 text-xs font-medium text-white sm:flex-none sm:py-1.5"
                         >
                           Подтвердить
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmWipe(false)}
-                          className="rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-xs text-[#E8EDF4]"
+                          className="flex-1 rounded-lg bg-white/[0.08] px-2.5 py-2 text-xs text-[#E8EDF4] sm:flex-none sm:py-1.5"
                         >
                           Отмена
                         </button>

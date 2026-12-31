@@ -200,8 +200,13 @@ async function startServer(): Promise<void> {
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
+    // Dev-only: the server is often reached through a tunnel or a custom domain,
+    // so Vite's Host allowlist would answer 403 to every page request.
+    const allowedHosts = process.env.ALLOWED_HOSTS
+      ? process.env.ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
+      : true;
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts },
       appType: 'spa',
     });
     app.use(vite.middlewares);

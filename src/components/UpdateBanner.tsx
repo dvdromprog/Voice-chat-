@@ -56,7 +56,7 @@ export function UpdateBanner() {
   if (!update && !voiceUnsupported) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-3 z-[70] flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-[70] flex flex-col items-center gap-2 px-4">
       {update && (
         <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-[#6366F1]/40 bg-[#131A2E]/95 px-4 py-2.5 shadow-2xl backdrop-blur">
           <div className="min-w-0 flex-1 text-xs text-[#E8EDF4]">

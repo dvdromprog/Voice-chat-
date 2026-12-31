@@ -63,6 +63,92 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Native form controls: themed for touch ---------- */
+@layer base {
+  input,
+  textarea,
+  select {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* Sliders and switches are declared outside @layer so per-element utility
+   classes (h-4, w-4, accent-*) cannot shrink them below a usable touch target. */
+input[type="range"] {
+  width: 100%;
+  max-width: 100%;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  touch-action: pan-y;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  width: 22px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  border: 3px solid #0e1116;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+input[type="range"]::-moz-range-thumb {
+  height: 18px;
+  width: 18px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  border: 3px solid #0e1116;
+}
+
+/* Checkboxes render as switches: readable and thumb-sized on Android.
+   The knob is a background image because <input> cannot have pseudo-elements. */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex-shrink: 0;
+  width: 46px;
+  height: 28px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='11' fill='white'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 22px 22px;
+  background-position: 3px center;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, background-position 0.15s ease;
+}
+
+input[type="checkbox"]:checked {
+  background-color: var(--color-accent);
+  background-position: right 3px center;
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* Minimal dark scrollbars */
 .volna-scroll::-webkit-scrollbar {
   width: 6px;
@@ -97,35 +183,6 @@
   }
 }
 
-/* Custom sleek range input for audio gain & threshold */
-input[type="range"].volna-range {
-  -webkit-appearance: none;
-  appearance: none;
-  background: rgba(255, 255, 255, 0.12);
-  height: 4px;
-  border-radius: 999px;
-}
-
-input[type="range"].volna-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #e8edf4;
-  border: 2px solid #3b82f6;
-  cursor: pointer;
-}
-
-input[type="range"].volna-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #e8edf4;
-  border: 2px solid #3b82f6;
-  cursor: pointer;
-}
-
 /* Full-height app shell that respects mobile dynamic toolbars and system bars */
 .app-shell {
   height: 100vh;
@@ -135,6 +192,12 @@ input[type="range"].volna-range::-moz-range-thumb {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
   background-color: var(--color-canvas);
+}
+
+/* Off-canvas drawers: keep their top/bottom content clear of system bars */
+.safe-y {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Overlays that must not slide under the status bar / gesture area */
