@@ -151,7 +151,21 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -exec cp {} out/ \;
+          while IFS= read -r apk; do
+            base=$(basename "$apk" .apk)          # app-universal-debug
+            variant=${base#app-}                  # universal-debug
+            variant=${variant%-debug}
+            variant=${variant%-release}
+            case "$variant" in
+              universal) label="universal" ;;
+              arm64*|arm64-v8a) label="arm64" ;;
+              arm*|armeabi-v7a) label="arm" ;;
+              x86_64) label="x86_64" ;;
+              *) label="$variant" ;;
+            esac
+            cp "$apk" "out/Gamers Speak $label.apk"
+            echo "$apk -> out/Gamers Speak $label.apk"
+          done < <(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk')
           ls -la out
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -182,7 +196,7 @@ jobs:
             **Файлы:**
             - Windows: установщик `*-setup.exe` и портативный `GamersSpeak-*-portable-x64.exe`
             - Linux: `*.AppImage` и `*.deb`
-            - Android: `*.apk`
+            - Android: `Gamers Speak universal.apk` (универсальный, arm64 + armv7)
 
             Проверка обновлений в приложении: Настройки → «Сервер и обновления».
           files: artifacts/**/*
