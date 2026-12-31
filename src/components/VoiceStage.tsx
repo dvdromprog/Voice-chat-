@@ -10,7 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { AUDIO_PRESETS } from '../types/volna';
+import { AUDIO_PRESETS, HOST_MAX_GUESTS } from '../types/volna';
 import type {
   AudioSettings,
   AudioStats,
@@ -37,6 +37,8 @@ interface VoiceStageProps {
   onLeaveVoice: () => void;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
+  onPttDown: () => void;
+  onPttUp: () => void;
   onPeerVolumeChange: (peerId: string, volume: number) => void;
   onOpenAudioSettings: () => void;
 }
@@ -64,6 +66,8 @@ export function VoiceStage({
   onLeaveVoice,
   onToggleMute,
   onToggleDeafen,
+  onPttDown,
+  onPttUp,
   onPeerVolumeChange,
   onOpenAudioSettings,
 }: VoiceStageProps) {
@@ -137,7 +141,22 @@ export function VoiceStage({
               {room.hostMode && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-[#22C55E]">Хост-режим</span>
+                  {room.hostPeerId ? (
+                    <span className="text-[#22C55E]">Через хоста</span>
+                  ) : (
+                    <span
+                      className={
+                        peers.length >= HOST_MAX_GUESTS
+                          ? 'text-[#EF4444]'
+                          : peers.length >= HOST_MAX_GUESTS - 2
+                            ? 'text-[#F59E0B]'
+                            : 'text-[#22C55E]'
+                      }
+                      title={`Хост микширует голос каждого гостя; предел — ${HOST_MAX_GUESTS} человек`}
+                    >
+                      Хост · {peers.length}/{HOST_MAX_GUESTS}
+                    </span>
+                  )}
                 </>
               )}
               <span aria-hidden="true">·</span>
@@ -331,6 +350,27 @@ export function VoiceStage({
             </div>
           )}
         </div>
+
+        {inVoice && audioSettings.inputMode === 'ptt' && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              onPttDown();
+            }}
+            onPointerUp={onPttUp}
+            onPointerCancel={onPttUp}
+            onContextMenu={(e) => e.preventDefault()}
+            className={`mt-3 flex w-full touch-none select-none items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
+              pttActive
+                ? 'border-[#22C55E] bg-[#22C55E] text-[#06130B]'
+                : 'border-white/[0.12] bg-[#181E27] text-[#E8EDF4] active:bg-[#222A36]'
+            }`}
+          >
+            <Radio className="h-4 w-4" />
+            {pttActive ? 'Передаю…' : muted ? 'Микрофон выключен' : 'Держите, чтобы говорить'}
+          </button>
+        )}
 
         {/* Controls & Real WebRTC Audio Telemetry */}
         <div className="mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">

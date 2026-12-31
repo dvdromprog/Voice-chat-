@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardPaste, Hash, Link2, Lock, Volume2, X } from 'lucide-react';
-import { AVATAR_COLORS } from '../types/volna';
+import { AVATAR_COLORS, HOST_MAX_GUESTS } from '../types/volna';
 import type { RoomKind } from '../types/volna';
 import { parseJoinInput } from '../lib/invite';
 
@@ -30,7 +30,8 @@ export function CreateModal({
   const [topic, setTopic] = useState('');
   const [signalCode, setSignalCode] = useState('');
   const [roomKind, setRoomKind] = useState<RoomKind>(mode === 'join' ? 'voice' : 'text');
-  const [hostMode, setHostMode] = useState(false);
+  // Voice rooms default to host mode: the creator relays, nobody needs a server.
+  const [hostMode, setHostMode] = useState(true);
   const [color, setColor] = useState(AVATAR_COLORS[0]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -169,10 +170,13 @@ export function CreateModal({
                 className="mt-0.5 h-4 w-4 accent-[#22C55E]"
               />
               <span className="text-[11px] leading-relaxed text-[#D1D8E2]">
-                <span className="font-semibold text-[#E8EDF4]">Хост-режим (до 10 человек, без сервера)</span>
+                <span className="font-semibold text-[#E8EDF4]">
+                  Хост-режим (до {HOST_MAX_GUESTS} человек, без сервера)
+                </span>
                 <br />
-                Вы ретранслируете голос участников. Новичку нужен один код приглашения от вас —
-                остальные подключаются через вас.
+                Ваше устройство микширует голос участников, остальные подключаются только к вам.
+                Новичку нужен один код приглашения от вас. Выключите, если хотите прямые связи
+                каждый-с-каждым на 2–4 человека.
               </span>
             </label>
           )}

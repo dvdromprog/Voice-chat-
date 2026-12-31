@@ -138,6 +138,8 @@ export default function App() {
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const activeRoomRef = useRef<Room | null>(null);
   const roomsRef = useRef<Room[]>([]);
+  const voiceRoomCodeRef = useRef<string | null>(null);
+  const stopLocalAudioLoopRef = useRef<() => void>(() => {});
   const settingsRef = useRef<AppSettings>(settings);
   const profileRef = useRef<UserProfile | null>(null);
 
@@ -284,6 +286,25 @@ export default function App() {
       onSignalingState: (st) => {
         setSignalingState(st);
       },
+      onHostModeDetected: (signalCode, hostPeerId) => {
+        const room = roomsRef.current.find((r) => r.signalCode === signalCode);
+        if (!room || (room.hostMode && room.hostPeerId === hostPeerId)) return;
+        const updated: Room = { ...room, hostMode: true, hostPeerId };
+        roomsRef.current = roomsRef.current.map((r) => (r.id === updated.id ? updated : r));
+        setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        void saveRoom(updated);
+      },
+      onRoomFull: (signalCode, limit) => {
+        const room = roomsRef.current.find((r) => r.signalCode === signalCode);
+        showToast(`«${room?.name ?? 'Комната'}» заполнена: хост держит до ${limit} участников`);
+        if (voiceRoomCodeRef.current === signalCode) {
+          stopLocalAudioLoopRef.current();
+          setVoiceRoomId(null);
+          setVoiceError(
+            `Хост уже держит ${limit} участников. Попросите его освободить слот или создайте свою комнату с хост-режимом.`
+          );
+        }
+      },
       onSyncRequested: (_signalCode, _fromPeerId) => {
         // Lightweight presence sync only; history remains strictly local on each computer
       },
@@ -354,9 +375,12 @@ export default function App() {
     setPttActive(false);
   }, []);
 
+  stopLocalAudioLoopRef.current = stopLocalAudioLoop;
+
   const handleLeaveVoice = useCallback(() => {
     stopLocalAudioLoop();
     engineRef.current?.leaveVoice();
+    voiceRoomCodeRef.current = null;
     setVoiceRoomId(null);
     setAudioStats(null);
     setVoiceError(null);
@@ -378,6 +402,7 @@ export default function App() {
         const monitor = new StreamLevelMonitor(stream);
         levelMonitorRef.current = monitor;
         await engineRef.current?.joinVoice(room.signalCode, stream);
+        voiceRoomCodeRef.current = room.signalCode;
         setVoiceRoomId(room.id);
 
         let lastSpeaking = false;
@@ -409,6 +434,25 @@ export default function App() {
     [micMuted, stopLocalAudioLoop]
   );
 
+  const startPtt = useCallback(() => {
+    if (micMuted || !localStreamRef.current) return;
+    setPttActive(true);
+    setLocalSpeaking(true);
+    localStreamRef.current.getAudioTracks().forEach((t) => {
+      t.enabled = true;
+    });
+    engineRef.current?.setLocalVoiceFlags({ speaking: true });
+  }, [micMuted]);
+
+  const stopPtt = useCallback(() => {
+    setPttActive(false);
+    setLocalSpeaking(false);
+    localStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = false;
+    });
+    engineRef.current?.setLocalVoiceFlags({ speaking: false });
+  }, []);
+
   // Push-to-Talk keyboard listener
   useEffect(() => {
     if (!voiceRoomId || settings.audio.inputMode !== 'ptt') return;
@@ -423,23 +467,12 @@ export default function App() {
     const onDown = (e: KeyboardEvent) => {
       if (e.code !== keyCode || isEditable(e.target) || e.repeat) return;
       e.preventDefault();
-      if (micMuted) return;
-      setPttActive(true);
-      setLocalSpeaking(true);
-      localStreamRef.current?.getAudioTracks().forEach((t) => {
-        t.enabled = true;
-      });
-      engineRef.current?.setLocalVoiceFlags({ speaking: true });
+      startPtt();
     };
 
     const onUp = (e: KeyboardEvent) => {
       if (e.code !== keyCode) return;
-      setPttActive(false);
-      setLocalSpeaking(false);
-      localStreamRef.current?.getAudioTracks().forEach((t) => {
-        t.enabled = false;
-      });
-      engineRef.current?.setLocalVoiceFlags({ speaking: false });
+      stopPtt();
     };
 
     window.addEventListener('keydown', onDown);
@@ -448,7 +481,7 @@ export default function App() {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
     };
-  }, [voiceRoomId, settings.audio.inputMode, settings.audio.pttKey, micMuted]);
+  }, [voiceRoomId, settings.audio.inputMode, settings.audio.pttKey, startPtt, stopPtt]);
 
   const handleToggleMute = () => {
     const next = !micMuted;
@@ -1412,6 +1445,8 @@ export default function App() {
             onLeaveVoice={handleLeaveVoice}
             onToggleMute={handleToggleMute}
             onToggleDeafen={handleToggleDeafen}
+            onPttDown={startPtt}
+            onPttUp={stopPtt}
             onPeerVolumeChange={(pid, vol) => engineRef.current?.setPeerVolume(pid, vol)}
             onOpenAudioSettings={() => setSettingsOpen('audio')}
           />

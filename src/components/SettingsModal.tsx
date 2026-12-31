@@ -20,6 +20,7 @@ import {
   AUDIO_PRESETS,
   AVATAR_COLORS,
   DEFAULT_IPFS_GATEWAYS,
+  DEFAULT_SETTINGS,
 } from '../types/volna';
 import type {
   AppSettings,
@@ -38,6 +39,8 @@ import {
   wipeAllLocalData,
 } from '../lib/db';
 import { generateIdentityKeyPair } from '../lib/crypto';
+import { countIceServerKinds, probeIceServers } from '../lib/ice';
+import type { IceProbeResult } from '../lib/ice';
 import { BRAND_LOGOS, brandLogoUrl } from '../lib/brand';
 import { formatBytes, testKuboConnection } from '../lib/ipfs';
 import {
@@ -96,6 +99,11 @@ export function SettingsModal({
     fileCount: number;
   } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [iceText, setIceText] = useState(() => settings.iceServers.join('\n'));
+  const [iceProbe, setIceProbe] = useState<{
+    running: boolean;
+    result?: IceProbeResult;
+  }>({ running: false });
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [updateState, setUpdateState] = useState<{
@@ -103,6 +111,24 @@ export function SettingsModal({
     msg?: string;
     info?: UpdateInfo | null;
   }>({ checking: false });
+
+  const updateIceText = (text: string) => {
+    setIceText(text);
+    setDraftSettings((prev) => ({
+      ...prev,
+      iceServers: text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    }));
+    setIceProbe({ running: false });
+  };
+
+  const runIceProbe = async () => {
+    setIceProbe({ running: true });
+    const result = await probeIceServers(iceText.split('\n'));
+    setIceProbe({ running: false, result });
+  };
 
   const testStreamRef = useRef<MediaStream | null>(null);
   const testMonitorRef = useRef<StreamLevelMonitor | null>(null);
@@ -819,6 +845,71 @@ export function SettingsModal({
                     ключи и голос всегда идут напрямую P2P — сервер передаёт только рукопожатия
                     WebRTC. Без сервера работает обмен кодами приглашений во вкладке «P2P».
                   </p>
+                </section>
+
+                <section className="space-y-2.5 border-t border-white/[0.06] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[#E8EDF4]">
+                      STUN / TURN серверы
+                    </div>
+                    <span className="font-mono text-[11px] text-[#8B95A5]">
+                      STUN {countIceServerKinds(iceText.split('\n')).stun} · TURN{' '}
+                      {countIceServerKinds(iceText.split('\n')).turn}
+                    </span>
+                  </div>
+                  <textarea
+                    value={iceText}
+                    onChange={(e) => updateIceText(e.target.value)}
+                    rows={6}
+                    spellCheck={false}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0E13] px-3 py-2 font-mono text-[11px] leading-relaxed text-[#E8EDF4]"
+                  />
+                  <p className="text-[11px] leading-relaxed text-[#7D8796]">
+                    По одной записи в строке. TURN требует логин и пароль через пробел:{' '}
+                    <code className="text-[#93C5FD]">turn:host:3478 логин пароль</code>. Без TURN
+                    звонок соединяется только если NAT пропускает прямой UDP — за строгим NAT
+                    или корпоративным файрволом нужен релей (свой coturn или провайдер TURN).
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void runIceProbe()}
+                      disabled={iceProbe.running}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181E27] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] disabled:opacity-60"
+                    >
+                      {iceProbe.running ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5" />
+                      )}
+                      Проверить
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateIceText(DEFAULT_SETTINGS.iceServers.join('\n'))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181E27] px-3 py-2 text-xs font-medium text-[#8B95A5] hover:bg-[#222A36]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      По умолчанию
+                    </button>
+                  </div>
+                  {iceProbe.result && (
+                    <p
+                      className={`text-[11px] leading-relaxed ${
+                        iceProbe.result.error || !iceProbe.result.relay
+                          ? 'text-[#F59E0B]'
+                          : 'text-[#22C55E]'
+                      }`}
+                    >
+                      {iceProbe.result.error
+                        ? iceProbe.result.error
+                        : iceProbe.result.relay
+                          ? 'Релейный (TURN) кандидат получен — звонки пройдут даже за строгим NAT.'
+                          : iceProbe.result.srflx
+                            ? 'STUN отвечает, TURN не отвечает: прямой P2P обычно работает, но за симметричным NAT соединения не будет.'
+                            : 'Кандидаты не собраны: проверьте адреса и доступ к сети.'}
+                    </p>
+                  )}
                 </section>
 
                 <section className="space-y-2.5 border-t border-white/[0.06] pt-4">

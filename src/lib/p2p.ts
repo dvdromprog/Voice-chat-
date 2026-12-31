@@ -8,6 +8,8 @@ import type {
   Room,
   UserProfile,
 } from '../types/volna';
+import { HOST_MAX_GUESTS } from '../types/volna';
+import { parseIceServerLines } from './ice';
 import {
   base64ToBytes,
   bytesToBase64,
@@ -142,6 +144,8 @@ export interface P2PCallbacks {
   onAudioStats: (stats: AudioStats | null) => void;
   onSignalingState: (state: 'connected' | 'local-only' | 'connecting') => void;
   onSyncRequested: (roomSignalCode: string, fromPeerId: string) => void;
+  onRoomFull?: (roomSignalCode: string, limit: number) => void;
+  onHostModeDetected?: (roomSignalCode: string, hostPeerId: string) => void;
 }
 
 export class VolnaP2PEngine {
@@ -477,10 +481,38 @@ export class VolnaP2PEngine {
   }
 
   private getIceServers(): RTCIceServer[] {
-    return this.settings.iceServers
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((urls) => ({ urls }));
+    return parseIceServerLines(this.settings.iceServers);
+  }
+
+  private peersInRoom(roomSignalCode: string): number {
+    let count = 0;
+    for (const slot of this.peers.values()) {
+      if (slot.roomSignalCode === roomSignalCode) count += 1;
+    }
+    return count;
+  }
+
+  private isRoomFull(roomSignalCode: string, peerId: string): boolean {
+    if (!this.isHostOf(roomSignalCode) || this.peers.has(peerId)) return false;
+    return this.peersInRoom(roomSignalCode) >= HOST_MAX_GUESTS;
+  }
+
+  private rejectGuest(roomSignalCode: string, peerId: string): void {
+    this.sendSignal(roomSignalCode, peerId, { kind: 'room-full', limit: HOST_MAX_GUESTS });
+  }
+
+  private adoptHostMode(roomSignalCode: string, hostPeerId: string): void {
+    const current = this.hostRooms.get(roomSignalCode);
+    if (current?.isHost) return;
+    if (current?.hostPeerId === hostPeerId) return;
+    this.hostRooms.set(roomSignalCode, { isHost: false, hostPeerId });
+    this.callbacks.onHostModeDetected?.(roomSignalCode, hostPeerId);
+    for (const slot of Array.from(this.peers.values())) {
+      if (slot.roomSignalCode === roomSignalCode && slot.peerId !== hostPeerId) {
+        this.removePeer(slot.peerId);
+      }
+    }
+    this.emitPeersForRoom(roomSignalCode);
   }
 
   private createPeerSlot(
@@ -664,6 +696,10 @@ export class VolnaP2PEngine {
     if (hostMode && !hostMode.isHost && remote.peerId !== hostMode.hostPeerId) {
       return; // guests only connect to the host
     }
+    if (this.isRoomFull(roomSignalCode, remote.peerId)) {
+      this.rejectGuest(roomSignalCode, remote.peerId);
+      return;
+    }
     const slot = this.createPeerSlot(roomSignalCode, remote);
     if (slot.dataChannel) return;
 
@@ -682,6 +718,7 @@ export class VolnaP2PEngine {
       avatarColor: this.profile.avatarColor,
       fingerprint: this.profile.fingerprint,
       publicKeyJwk: this.profile.publicKeyJwk,
+      hostMode: this.isHostOf(roomSignalCode) || undefined,
     });
   }
 
@@ -697,12 +734,29 @@ export class VolnaP2PEngine {
       avatarColor?: string;
       fingerprint?: string;
       publicKeyJwk?: JsonWebKey;
+      hostMode?: boolean;
+      kind?: string;
+      limit?: number;
     };
+
+    if (payload.kind === 'room-full') {
+      this.removePeer(fromPeerId);
+      this.callbacks.onRoomFull?.(roomSignalCode, payload.limit ?? HOST_MAX_GUESTS);
+      return;
+    }
+
+    // The host announces itself, so guests joining by code stop dialing the
+    // other guests and keep a single uplink to the mixer.
+    if (payload.hostMode) this.adoptHostMode(roomSignalCode, fromPeerId);
 
     if (payload.sdp) {
       const hostMode = this.hostRooms.get(roomSignalCode);
       if (hostMode && !hostMode.isHost && fromPeerId !== hostMode.hostPeerId) {
         return; // guests only accept offers from the host
+      }
+      if (payload.sdp.type === 'offer' && this.isRoomFull(roomSignalCode, fromPeerId)) {
+        this.rejectGuest(roomSignalCode, fromPeerId);
+        return;
       }
       let slot = this.peers.get(fromPeerId);
       if (!slot) {
@@ -738,6 +792,7 @@ export class VolnaP2PEngine {
           avatarColor: this.profile.avatarColor,
           fingerprint: this.profile.fingerprint,
           publicKeyJwk: this.profile.publicKeyJwk,
+          hostMode: this.isHostOf(roomSignalCode) || undefined,
         });
       } else if (payload.sdp.type === 'answer') {
         if (slot.pc.signalingState === 'have-local-offer') {

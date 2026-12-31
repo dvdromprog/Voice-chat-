@@ -6,6 +6,10 @@ export type AudioPreset = 'low' | 'voice' | 'studio' | 'music';
 
 export type VoiceInputMode = 'vad' | 'ptt';
 
+// The host device decodes every guest and encodes one personal mix per guest,
+// so its CPU (not the network) sets the ceiling.
+export const HOST_MAX_GUESTS = 10;
+
 export interface UserProfile {
   peerId: string;
   name: string;
