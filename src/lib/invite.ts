@@ -38,6 +38,54 @@ export function parseInviteHash(): InviteTarget | null {
   return { code, kind };
 }
 
+// Accepts anything a user may paste: a full invite link, a link without the
+// scheme, or the bare room code with stray spaces (e.g. "volna ab12cd gen").
+export function parseJoinInput(raw: string): InviteTarget | null {
+  const input = raw.trim();
+  if (!input) return null;
+
+  const hashIndex = input.indexOf('join=');
+  if (hashIndex >= 0) {
+    const params = new URLSearchParams(input.slice(hashIndex).replace(/^[#?]/, ''));
+    const code = params.get('join')?.trim();
+    if (!code) return null;
+    const kindRaw = params.get('kind');
+    const kind: RoomKind = kindRaw === 'text' || kindRaw === 'dm' ? kindRaw : 'voice';
+    return { code, kind };
+  }
+
+  const code = input.replace(/\s+/g, '').toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,}$/.test(code)) return null;
+  return { code, kind: 'voice' };
+}
+
+export function isWebOrigin(): boolean {
+  return typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol);
+}
+
+// Link is only meaningful when the app runs on the web or a signaling server is
+// configured; the packaged desktop/Android build has no shareable origin.
+export function buildInviteLinkOrEmpty(
+  signalCode: string,
+  kind: RoomKind,
+  signalServerUrl: string
+): string {
+  if (!signalServerUrl.trim() && !isWebOrigin()) return '';
+  return buildInviteLink(signalCode, kind, signalServerUrl);
+}
+
+export function buildShareText(
+  roomName: string,
+  signalCode: string,
+  kind: RoomKind,
+  signalServerUrl: string
+): string {
+  const link = buildInviteLinkOrEmpty(signalCode, kind, signalServerUrl);
+  return link
+    ? `Присоединяйся в Gamers Speak — «${roomName}»: ${link}`
+    : `Присоединяйся в Gamers Speak — «${roomName}». Код комнаты: ${signalCode}`;
+}
+
 export function clearInviteHash(): void {
   try {
     history.replaceState(null, '', window.location.pathname + window.location.search);

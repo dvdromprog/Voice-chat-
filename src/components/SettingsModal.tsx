@@ -138,6 +138,13 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // Keep the active tab visible in the horizontally scrollable strip on phones
+  useEffect(() => {
+    document
+      .getElementById(`settings-tab-${tab}`)
+      ?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [tab]);
+
   const toggleMicTest = async () => {
     if (testingMic) {
       stopMicTest();
@@ -265,14 +272,14 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+      className="safe-overlay fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-[2px] sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#11151B] shadow-2xl md:flex-row">
+      <div className="flex h-full w-full max-w-3xl flex-col overflow-hidden border-white/[0.1] bg-[#11151B] shadow-2xl sm:h-auto sm:max-h-[88vh] sm:rounded-2xl sm:border md:flex-row">
         {/* Sidebar nav */}
-        <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-white/[0.07] bg-[#0B0E13] p-3 md:w-56 md:flex-col md:border-b-0 md:border-r">
+        <nav className="volna-scroll flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-white/[0.07] bg-[#0B0E13] p-2 sm:p-3 md:w-56 md:flex-col md:border-b-0 md:border-r">
           <div className="hidden px-2.5 pb-2 text-xs font-semibold text-[#8B95A5] md:block">
             Настройки
           </div>
@@ -282,9 +289,10 @@ export function SettingsModal({
             return (
               <button
                 key={t.id}
+                id={`settings-tab-${t.id}`}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:gap-2.5 ${
                   active
                     ? 'bg-[#1D2430] text-[#E8EDF4]'
                     : 'text-[#8B95A5] hover:bg-white/[0.04] hover:text-[#E8EDF4]'
@@ -298,7 +306,7 @@ export function SettingsModal({
         </nav>
 
         {/* Body */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex h-14 items-center justify-between border-b border-white/[0.07] px-5">
             <h2 className="text-sm font-semibold text-[#E8EDF4]">
               {tabs.find((t) => t.id === tab)?.label}
@@ -313,7 +321,7 @@ export function SettingsModal({
             </button>
           </div>
 
-          <div className="volna-scroll min-h-0 flex-1 overflow-y-auto p-5 space-y-5">
+          <div className="volna-scroll min-h-0 flex-1 overflow-y-auto p-4 space-y-4 sm:p-5 sm:space-y-5">
             {statusMsg && (
               <div className="rounded-lg border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-3 py-2 text-xs text-[#93C5FD]">
                 {statusMsg}
@@ -1013,7 +1021,7 @@ export function SettingsModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] px-4 py-3 sm:px-5">
             <button
               type="button"
               onClick={onClose}

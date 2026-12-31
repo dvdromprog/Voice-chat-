@@ -8,6 +8,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  Share2,
   ShieldCheck,
   Users,
   X,
@@ -20,7 +21,7 @@ import type {
   UserProfile,
 } from '../types/volna';
 import { buildIpfsGatewayUrl, extractIpfsCid, formatBytes } from '../lib/ipfs';
-import { buildInviteLink } from '../lib/invite';
+import { buildInviteLink, buildInviteLinkOrEmpty, buildShareText } from '../lib/invite';
 
 interface RightInspectorProps {
   tab: 'p2p' | 'files';
@@ -76,6 +77,20 @@ export function RightInspector({
     } catch {
       // ignore
     }
+  };
+
+  const handleShareInvite = async () => {
+    const text = buildShareText(room.name, room.signalCode, room.kind, signalServerUrl);
+    const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
+    if (typeof nav.share === 'function') {
+      try {
+        await nav.share({ title: 'Gamers Speak', text });
+        return;
+      } catch {
+        // user cancelled or share sheet unavailable — fall back to clipboard
+      }
+    }
+    await copyText('share-invite', text);
   };
 
   const handleGenerateOffer = async () => {
@@ -157,7 +172,7 @@ export function RightInspector({
   const totalBytes = roomFiles.reduce((acc, f) => acc + (f.size || 0), 0);
 
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-white/[0.07] bg-[#11151B]">
+    <aside className="flex h-full w-full max-w-sm shrink-0 flex-col border-l border-white/[0.07] bg-[#11151B] sm:w-80">
       {/* Header tabs */}
       <div className="flex h-[52px] items-center justify-between border-b border-white/[0.07] px-3">
         <div className="flex items-center gap-1 rounded-lg bg-[#0B0E13] p-0.5">
@@ -273,12 +288,29 @@ export function RightInspector({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#E8EDF4]">
                   <Link2 className="h-4 w-4 text-[#3B82F6]" />
-                  <span>Код комнаты (быстрый P2P)</span>
+                  <span>Пригласить в комнату</span>
                 </div>
                 <span className="text-[11px] text-[#8B95A5]">
                   {signalingState === 'connected' ? 'Реле готово' : 'Локальная сеть'}
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={() => void handleShareInvite()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#3B82F6] px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2563EB]"
+              >
+                {copiedId === 'share-invite' ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    <span>Приглашение скопировано</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-4 w-4" />
+                    <span>Поделиться приглашением</span>
+                  </>
+                )}
+              </button>
               <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#151A22] px-3 py-2.5">
                 <code className="flex-1 truncate font-mono text-xs text-[#E8EDF4]">
                   {room.signalCode}
@@ -301,6 +333,7 @@ export function RightInspector({
                   )}
                 </button>
               </div>
+              {buildInviteLinkOrEmpty(room.signalCode, room.kind, signalServerUrl) && (
               <button
                 type="button"
                 onClick={() =>
@@ -320,6 +353,7 @@ export function RightInspector({
                   </>
                 )}
               </button>
+              )}
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
                 Отправьте ссылку собеседнику — она откроет приложение и сразу подключит к комнате.
                 Нужен доступный сигналинг-сервер (Настройки → «Сервер и обновления») или одна локальная сеть.

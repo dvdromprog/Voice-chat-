@@ -163,8 +163,8 @@ jobs:
               x86_64) label="x86_64" ;;
               *) label="$variant" ;;
             esac
-            cp "$apk" "out/Gamers Speak $label.apk"
-            echo "$apk -> out/Gamers Speak $label.apk"
+            cp "$apk" "out/Gamers-Speak-$label.apk"
+            echo "$apk -> out/Gamers-Speak-$label.apk"
           done < <(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk')
           ls -la out
       - name: Upload artifacts
@@ -223,7 +223,7 @@ jobs:
             **Файлы:**
             - Windows: установщик `*-setup.exe` и портативный `GamersSpeak-*-portable-x64.exe`
             - Linux: `*.AppImage` и `*.deb`
-            - Android: `Gamers Speak universal.apk` (универсальный, arm64 + armv7)
+            - Android: `Gamers-Speak-universal.apk` (универсальный, arm64 + armv7)
 
             Проверка обновлений в приложении: Настройки → «Сервер и обновления».
           files: artifacts/**/*

@@ -104,6 +104,17 @@ export async function saveProfile(profile: UserProfile): Promise<void> {
   await txDone(tx);
 }
 
+const LEGACY_ICE_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'];
+
+// Profiles created before the extra STUN endpoints existed keep the old list
+// forever otherwise, and those users never get the better NAT traversal.
+function upgradeLegacyIceServers(stored: string[]): string[] {
+  const isLegacy =
+    stored.length === LEGACY_ICE_SERVERS.length &&
+    stored.every((url, i) => url.trim() === LEGACY_ICE_SERVERS[i]);
+  return isLegacy ? DEFAULT_SETTINGS.iceServers : stored;
+}
+
 export async function loadSettings(): Promise<AppSettings> {
   const db = await openDB();
   const tx = db.transaction('kv', 'readonly');
@@ -118,7 +129,7 @@ export async function loadSettings(): Promise<AppSettings> {
     useSignalingRelay:
       stored.useSignalingRelay ?? DEFAULT_SETTINGS.useSignalingRelay,
     iceServers: stored.iceServers?.length
-      ? stored.iceServers
+      ? upgradeLegacyIceServers(stored.iceServers)
       : DEFAULT_SETTINGS.iceServers,
     signalServerUrl: stored.signalServerUrl ?? DEFAULT_SETTINGS.signalServerUrl,
     updates: { ...DEFAULT_SETTINGS.updates, ...(stored.updates || {}) },
