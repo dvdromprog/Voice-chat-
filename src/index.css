@@ -1,26 +1,181 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
+/*
+ * Colours are runtime tokens: every utility points at a --gs-* variable, and
+ * each theme only redefines those variables on <html data-theme="...">.
+ */
+@theme inline {
   --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-rail: #080a0e;
-  --color-sidebar: #11151b;
-  --color-canvas: #0e1116;
-  --color-surface: #171c24;
-  --color-surface-hover: #1e242e;
-  --color-surface-active: #232a36;
-  --color-line: rgba(255, 255, 255, 0.07);
-  --color-line-strong: rgba(255, 255, 255, 0.13);
-  --color-ink: #e8edf4;
-  --color-ink-muted: #8b95a5;
-  --color-ink-subtle: #5f6978;
-  --color-accent: #3b82f6;
-  --color-accent-hover: #2563eb;
-  --color-live: #22c55e;
-  --color-warn: #f59e0b;
-  --color-danger: #ef4444;
+  --color-rail: var(--gs-rail);
+  --color-sidebar: var(--gs-sidebar);
+  --color-canvas: var(--gs-canvas);
+  --color-surface: var(--gs-surface);
+  --color-surface-hover: var(--gs-surface-hover);
+  --color-surface-active: var(--gs-surface-active);
+  --color-line: var(--gs-line);
+  --color-line-strong: var(--gs-line-strong);
+  --color-ink: var(--gs-ink);
+  --color-ink-strong: var(--gs-ink-strong);
+  --color-ink-muted: var(--gs-ink-muted);
+  --color-ink-subtle: var(--gs-ink-subtle);
+  --color-accent: var(--gs-accent);
+  --color-accent-hover: var(--gs-accent-hover);
+  --color-accent-soft: var(--gs-accent-soft);
+  --color-brand: var(--gs-accent);
+  --color-live: var(--gs-live);
+  --color-live-soft: var(--gs-live-soft);
+  --color-live-ink: var(--gs-live-ink);
+  --color-warn: var(--gs-warn);
+  --color-warn-soft: var(--gs-warn-soft);
+  --color-warn-ink: var(--gs-warn-ink);
+  --color-danger: var(--gs-danger);
+  --color-danger-soft: var(--gs-danger-soft);
+  --color-elevated: var(--gs-elevated);
+  --color-elevated-strong: var(--gs-elevated-strong);
+  --color-scrim: var(--gs-scrim);
+}
+
+/* Dark — the original palette */
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --gs-rail: #080a0e;
+  --gs-sidebar: #11151b;
+  --gs-canvas: #0e1116;
+  --gs-surface: #151a22;
+  --gs-surface-hover: #1e2530;
+  --gs-surface-active: #232a36;
+  --gs-line: rgba(255, 255, 255, 0.07);
+  --gs-line-strong: rgba(255, 255, 255, 0.13);
+  --gs-ink: #e8edf4;
+  --gs-ink-strong: #ffffff;
+  --gs-ink-muted: #8b95a5;
+  --gs-ink-subtle: #6e798b;
+  --gs-accent: #3b82f6;
+  --gs-accent-hover: #2563eb;
+  --gs-accent-soft: #93c5fd;
+  --gs-live: #22c55e;
+  --gs-live-soft: #86efac;
+  --gs-live-ink: #06130b;
+  --gs-warn: #f59e0b;
+  --gs-warn-soft: #fcd34d;
+  --gs-warn-ink: #1a1206;
+  --gs-danger: #ef4444;
+  --gs-danger-soft: #fca5a5;
+  --gs-elevated: rgba(255, 255, 255, 0.06);
+  --gs-elevated-strong: rgba(255, 255, 255, 0.1);
+  --gs-scrim: rgba(8, 10, 14, 0.72);
+  --gs-wallpaper: none;
+}
+
+/* Light */
+html[data-theme="light"] {
+  color-scheme: light;
+  --gs-rail: #eceff5;
+  --gs-sidebar: #f6f8fc;
+  --gs-canvas: #ffffff;
+  --gs-surface: #f2f5fa;
+  --gs-surface-hover: #e8edf5;
+  --gs-surface-active: #dde4ee;
+  --gs-line: rgba(15, 23, 42, 0.1);
+  --gs-line-strong: rgba(15, 23, 42, 0.2);
+  --gs-ink: #16203a;
+  --gs-ink-strong: #0a1120;
+  --gs-ink-muted: #5a6580;
+  --gs-ink-subtle: #7b8698;
+  --gs-accent: #2563eb;
+  --gs-accent-hover: #1d4ed8;
+  --gs-accent-soft: #1e40af;
+  --gs-live: #15803d;
+  --gs-live-soft: #166534;
+  --gs-live-ink: #f0fdf4;
+  --gs-warn: #b45309;
+  --gs-warn-soft: #92400e;
+  --gs-warn-ink: #fffbeb;
+  --gs-danger: #dc2626;
+  --gs-danger-soft: #b91c1c;
+  --gs-elevated: rgba(15, 23, 42, 0.05);
+  --gs-elevated-strong: rgba(15, 23, 42, 0.09);
+  --gs-scrim: rgba(15, 23, 42, 0.45);
+  --gs-wallpaper: none;
+}
+
+/* Dark blue — navy deck with cyan accents */
+html[data-theme="darkblue"] {
+  color-scheme: dark;
+  --gs-rail: #04070f;
+  --gs-sidebar: #081026;
+  --gs-canvas: #060c1a;
+  --gs-surface: #0d1730;
+  --gs-surface-hover: #13203d;
+  --gs-surface-active: #1a2a4d;
+  --gs-line: rgba(125, 190, 255, 0.13);
+  --gs-line-strong: rgba(125, 190, 255, 0.24);
+  --gs-ink: #e4eeff;
+  --gs-ink-strong: #ffffff;
+  --gs-ink-muted: #8fa7cc;
+  --gs-ink-subtle: #6b83a8;
+  --gs-accent: #22d3ee;
+  --gs-accent-hover: #06b6d4;
+  --gs-accent-soft: #a5f3fc;
+  --gs-live: #34d399;
+  --gs-live-soft: #a7f3d0;
+  --gs-live-ink: #03130d;
+  --gs-warn: #fbbf24;
+  --gs-warn-soft: #fde68a;
+  --gs-warn-ink: #1a1206;
+  --gs-danger: #fb7185;
+  --gs-danger-soft: #fecdd3;
+  --gs-elevated: rgba(125, 190, 255, 0.08);
+  --gs-elevated-strong: rgba(125, 190, 255, 0.14);
+  --gs-scrim: rgba(3, 6, 14, 0.72);
+  --gs-wallpaper: none;
+}
+
+/* Transparent — frosted glass panels over a neon backdrop */
+html[data-theme="transparent"] {
+  color-scheme: dark;
+  --gs-rail: rgba(11, 16, 27, 0.34);
+  --gs-sidebar: rgba(14, 20, 34, 0.4);
+  --gs-canvas: rgba(9, 13, 23, 0.2);
+  --gs-surface: rgba(30, 42, 62, 0.46);
+  --gs-surface-hover: rgba(44, 60, 86, 0.56);
+  --gs-surface-active: rgba(58, 77, 108, 0.64);
+  --gs-line: rgba(190, 220, 255, 0.16);
+  --gs-line-strong: rgba(190, 220, 255, 0.28);
+  --gs-ink: #eef4ff;
+  --gs-ink-strong: #ffffff;
+  --gs-ink-muted: #a8b8d2;
+  --gs-ink-subtle: #8595b0;
+  --gs-accent: #38bdf8;
+  --gs-accent-hover: #0ea5e9;
+  --gs-accent-soft: #bae6fd;
+  --gs-live: #4ade80;
+  --gs-live-soft: #bbf7d0;
+  --gs-live-ink: #04160b;
+  --gs-warn: #fbbf24;
+  --gs-warn-soft: #fde68a;
+  --gs-warn-ink: #1a1206;
+  --gs-danger: #f87171;
+  --gs-danger-soft: #fecaca;
+  --gs-elevated: rgba(255, 255, 255, 0.09);
+  --gs-elevated-strong: rgba(255, 255, 255, 0.15);
+  --gs-scrim: rgba(5, 8, 15, 0.6);
+  --gs-wallpaper:
+    radial-gradient(760px 620px at 6% -4%, rgba(56, 189, 248, 0.62), transparent 66%),
+    radial-gradient(680px 560px at 96% 6%, rgba(192, 38, 211, 0.5), transparent 62%),
+    radial-gradient(900px 720px at 78% 96%, rgba(34, 211, 238, 0.42), transparent 66%),
+    radial-gradient(620px 520px at 26% 86%, rgba(99, 102, 241, 0.4), transparent 62%),
+    linear-gradient(155deg, #0a1a2e 0%, #0d1226 48%, #08060f 100%);
+}
+
+html {
+  background-image: var(--gs-wallpaper);
+  background-color: var(--gs-canvas);
+  background-attachment: fixed;
 }
 
 @layer base {
@@ -32,14 +187,39 @@
     margin: 0;
     padding: 0;
     font-family: var(--font-sans);
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--gs-canvas);
+    color: var(--gs-ink);
     letter-spacing: 0.006em;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+
+  /* The wallpaper lives on <html>, so the app shell must not paint over it */
+  html[data-theme="transparent"] body,
+  html[data-theme="transparent"] #root {
+    background-color: transparent;
+  }
+
+  .gs-logo-on-light {
+    display: none;
+  }
+
+  html:not(.dark) .gs-logo-on-dark {
+    display: none;
+  }
+
+  html:not(.dark) .gs-logo-on-light {
+    display: block;
+  }
+
+  html[data-theme="transparent"] .gs-glass {
+    backdrop-filter: blur(18px) saturate(1.25);
   }
 
   button,
   [role="button"] {
     cursor: pointer;
+    touch-action: manipulation;
   }
 
   input,
@@ -49,8 +229,39 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--gs-accent);
     outline-offset: 2px;
+  }
+
+  /* Below 16px, iOS zooms the viewport on focus. */
+  @media (max-width: 767px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+/* Safe-area helpers for notches, gesture bars and Android navigation. */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Minimum 40px touch targets on touch devices. */
+@media (pointer: coarse) {
+  .tap-target {
+    min-width: 40px;
+    min-height: 40px;
   }
 }
 
@@ -58,7 +269,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Minimal dark scrollbars */
+/* Minimal scrollbars that follow the active theme */
 .volna-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -69,17 +280,17 @@
 }
 
 .volna-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--gs-line-strong);
   border-radius: 3px;
 }
 
 .volna-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--gs-ink-subtle);
 }
 
 .volna-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  scrollbar-color: var(--gs-line-strong) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -96,7 +307,7 @@
 input[type="range"].volna-range {
   -webkit-appearance: none;
   appearance: none;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--gs-line-strong);
   height: 4px;
   border-radius: 999px;
 }
@@ -107,8 +318,8 @@ input[type="range"].volna-range::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #e8edf4;
-  border: 2px solid #3b82f6;
+  background: var(--gs-ink);
+  border: 2px solid var(--gs-accent);
   cursor: pointer;
 }
 
@@ -116,8 +327,8 @@ input[type="range"].volna-range::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #e8edf4;
-  border: 2px solid #3b82f6;
+  background: var(--gs-ink);
+  border: 2px solid var(--gs-accent);
   cursor: pointer;
 }
 

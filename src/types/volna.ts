@@ -137,6 +137,53 @@ export interface UpdateSettings {
   githubToken: string; // Optional PAT for private-repo release checks; stored only on this device
 }
 
+export type ThemeId = 'dark' | 'light' | 'system' | 'darkblue' | 'transparent';
+
+export interface ThemeOption {
+  id: ThemeId;
+  label: string;
+  hint: string;
+  /** Swatch colours: canvas, surface, accent, ink */
+  swatch: [string, string, string, string];
+}
+
+export const THEMES: ThemeOption[] = [
+  {
+    id: 'dark',
+    label: 'Тёмная',
+    hint: 'Графит и синий акцент',
+    swatch: ['#0e1116', '#1e2530', '#3b82f6', '#e8edf4'],
+  },
+  {
+    id: 'light',
+    label: 'Светлая',
+    hint: 'Белые панели, тёмный текст',
+    swatch: ['#ffffff', '#e8edf5', '#2563eb', '#16203a'],
+  },
+  {
+    id: 'system',
+    label: 'Системная',
+    hint: 'Как в операционной системе',
+    swatch: ['#0e1116', '#f2f5fa', '#3b82f6', '#8b95a5'],
+  },
+  {
+    id: 'darkblue',
+    label: 'Тёмно-синяя',
+    hint: 'Морская палуба, циан',
+    swatch: ['#060c1a', '#13203d', '#22d3ee', '#e4eeff'],
+  },
+  {
+    id: 'transparent',
+    label: 'Прозрачная',
+    hint: 'Матовое стекло поверх неона',
+    swatch: ['#0b1020', '#24303f', '#38bdf8', '#eef4ff'],
+  },
+];
+
+export interface AppearanceSettings {
+  theme: ThemeId;
+}
+
 export interface AppSettings {
   audio: AudioSettings;
   ipfs: IpfsSettings;
@@ -144,6 +191,17 @@ export interface AppSettings {
   iceServers: string[];
   signalServerUrl: string; // Empty = same origin (web); native apps need an explicit wss:// address
   updates: UpdateSettings;
+  backup: BackupSettings;
+  appearance: AppearanceSettings;
+}
+
+export interface BackupSettings {
+  autoEnabled: boolean;
+  /** Minutes between automatic snapshots. */
+  intervalMinutes: number;
+  /** Name of the file the user granted write access to (File System Access API). */
+  fileName?: string;
+  lastSavedAt?: number;
 }
 
 export interface ManualOfferPayload {
@@ -250,5 +308,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updates: {
     autoCheck: true,
     githubToken: '',
+  },
+  backup: {
+    autoEnabled: false,
+    intervalMinutes: 60,
+  },
+  appearance: {
+    theme: 'dark',
   },
 };

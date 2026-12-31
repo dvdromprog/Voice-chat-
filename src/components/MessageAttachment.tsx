@@ -149,9 +149,9 @@ export function MessageAttachment({
     : null;
 
   return (
-    <div className="mt-2 max-w-md rounded-xl border border-white/[0.08] bg-[#151A22] overflow-hidden">
+    <div className="mt-2 max-w-md rounded-xl border border-line bg-surface overflow-hidden">
       {isImage && objectUrl && (
-        <div className="bg-[#0B0E13] max-h-72 overflow-hidden flex items-center justify-center">
+        <div className="bg-rail max-h-72 overflow-hidden flex items-center justify-center">
           <img
             src={objectUrl}
             alt={file.name}
@@ -168,7 +168,7 @@ export function MessageAttachment({
       )}
 
       {isVideo && objectUrl && (
-        <div className="bg-[#0B0E13]">
+        <div className="bg-rail">
           <video
             src={objectUrl}
             controls
@@ -179,26 +179,26 @@ export function MessageAttachment({
       )}
 
       <div className="flex items-center gap-3 p-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1F2632] text-[#9BB6F7]">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-hover text-accent-soft">
           <Icon className="h-5 w-5" />
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium text-[#E8EDF4]" title={file.name}>
+          <div className="truncate text-sm font-medium text-ink" title={file.name}>
             {file.name}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#8B95A5] tabular-nums">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted tabular-nums">
             <span>{formatBytes(file.size)}</span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
               {file.transferMode === 'ipfs' ? (
                 <>
-                  <Globe className="h-3 w-3 text-[#3B82F6]" />
+                  <Globe className="h-3 w-3 text-accent" />
                   IPFS{file.ipfsPinned ? ' закреплён' : ''}
                 </>
               ) : (
                 <>
-                  <Lock className="h-3 w-3 text-[#22C55E]" />
+                  <Lock className="h-3 w-3 text-live" />
                   {file.transferMode === 'p2p' ? 'P2P E2EE' : 'Локально'}
                 </>
               )}
@@ -211,24 +211,24 @@ export function MessageAttachment({
             )}
           </div>
           {file.cid && (
-            <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-[#6B7687]">
+            <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-ink-subtle">
               <span className="truncate max-w-[200px]" title={file.cid}>
                 {file.cid.slice(0, 14)}…{file.cid.slice(-6)}
               </span>
               <button
                 type="button"
                 onClick={() => void handleCopyCid()}
-                className="inline-flex items-center text-[#8B95A5] hover:text-white transition-colors"
+                className="inline-flex items-center text-ink-muted hover:text-ink-strong transition-colors"
                 title="Скопировать IPFS CID"
               >
-                {copiedCid ? <Check className="h-3 w-3 text-[#22C55E]" /> : <Copy className="h-3 w-3" />}
+                {copiedCid ? <Check className="h-3 w-3 text-live" /> : <Copy className="h-3 w-3" />}
               </button>
               {gatewayHref && (
                 <a
                   href={gatewayHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center text-[#8B95A5] hover:text-white transition-colors"
+                  className="inline-flex items-center text-ink-muted hover:text-ink-strong transition-colors"
                   title="Открыть через IPFS-шлюз"
                 >
                   <ExternalLink className="h-3 w-3" />
@@ -242,7 +242,7 @@ export function MessageAttachment({
           type="button"
           onClick={() => void handleDownload()}
           disabled={loadingIpfs}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1C222D] text-[#E8EDF4] hover:bg-[#262E3D] disabled:opacity-50 transition-colors"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-hover text-ink hover:bg-surface-active disabled:opacity-50 transition-colors"
           title={hasLocalBlob ? 'Сохранить файл' : 'Загрузить из IPFS'}
         >
           {loadingIpfs ? (
@@ -255,20 +255,20 @@ export function MessageAttachment({
 
       {showProgress && (
         <div className="px-3 pb-3">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated-strong">
             <div
-              className="h-full bg-[#3B82F6] transition-transform origin-left duration-150"
+              className="h-full bg-accent transition-transform origin-left duration-150"
               style={{ transform: `scaleX(${Math.max(0.03, (effectiveProgress || 0) / 100)})` }}
             />
           </div>
-          <div className="mt-1 text-[11px] text-[#8B95A5] tabular-nums">
+          <div className="mt-1 text-[11px] text-ink-muted tabular-nums">
             Передача… {effectiveProgress}%
           </div>
         </div>
       )}
 
       {ipfsError && (
-        <div className="border-t border-white/[0.06] bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+        <div className="border-t border-line bg-danger/10 px-3 py-2 text-xs text-danger-soft">
           {ipfsError}
         </div>
       )}
