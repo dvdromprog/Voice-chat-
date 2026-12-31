@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Download, X } from 'lucide-react';
-import { APP_VERSION, checkForUpdates, openExternal } from '../lib/updater';
+import {
+  APP_VERSION,
+  IS_PACKAGED_APP,
+  checkForUpdates,
+  openExternal,
+} from '../lib/updater';
 import type { UpdateInfo } from '../lib/updater';
 import { loadSettings } from '../lib/db';
 
@@ -18,6 +23,9 @@ export function UpdateBanner() {
     ) {
       setVoiceUnsupported(true);
     }
+
+    // A browser tab always runs the freshest deploy, so offering an installer there is noise.
+    if (!IS_PACKAGED_APP) return;
 
     let cancelled = false;
     const timer = window.setTimeout(() => {

@@ -3,6 +3,8 @@ import { loadSettings } from './db';
 declare const __APP_VERSION__: string;
 
 export const APP_VERSION: string = __APP_VERSION__;
+/** True only inside the packaged desktop/mobile shell, not in a browser tab. */
+export const IS_PACKAGED_APP = '__TAURI_INTERNALS__' in window;
 export const GITHUB_REPO = 'dvdromprog/Voice-chat-';
 
 export interface UpdateInfo {
@@ -66,7 +68,7 @@ export async function checkForUpdatesFromSettings(): Promise<UpdateInfo | null> 
 }
 
 export async function openExternal(url: string): Promise<void> {
-  if ('__TAURI_INTERNALS__' in window) {
+  if (IS_PACKAGED_APP) {
     try {
       const { openUrl } = await import('@tauri-apps/plugin-opener');
       await openUrl(url);

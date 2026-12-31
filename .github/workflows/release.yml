@@ -174,6 +174,33 @@ jobs:
           path: out/*.apk
           if-no-files-found: error
 
+  bump-version:
+    needs: [prepare, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Keeps package.json / tauri.conf.json / Cargo.toml equal to the released tag,
+      # so builds served from main report a real version instead of the old one.
+      - name: Commit released version back to main
+        run: |
+          node scripts/set-version.mjs ${{ needs.prepare.outputs.version }}
+          if git diff --quiet; then
+            echo "Version already ${{ needs.prepare.outputs.version }}, nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): ${{ needs.prepare.outputs.version }} [skip ci]"
+          git push origin HEAD:main || echo "::warning::Не удалось запушить версию в main (защита ветки?) — релиз всё равно опубликован"
+          exit 0
+
   release:
     needs: [prepare, build-desktop, build-android]
     runs-on: ubuntu-latest
@@ -200,3 +227,4 @@ jobs:
 
             Проверка обновлений в приложении: Настройки → «Сервер и обновления».
           files: artifacts/**/*
+
