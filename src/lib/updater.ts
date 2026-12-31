@@ -2,11 +2,7 @@ import { loadSettings } from './db';
 
 declare const __APP_VERSION__: string;
 
-export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
-
-// Builds without a resolvable version (plain dev checkout, tarball build) must
-// never be told that an "update" is available.
-export const IS_DEV_VERSION = APP_VERSION === '0.0.0' || !/^\d+\.\d+\.\d+/.test(APP_VERSION);
+export const APP_VERSION: string = __APP_VERSION__;
 export const GITHUB_REPO = 'dvdromprog/Voice-chat-';
 
 export interface UpdateInfo {
@@ -28,7 +24,6 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export async function checkForUpdates(token?: string): Promise<UpdateInfo | null> {
-  if (IS_DEV_VERSION) return null;
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = 'Bearer ' + token;
 

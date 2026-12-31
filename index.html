@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="ru" data-theme="dark" class="dark">
+<html lang="ru" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gamers Speak — приватный P2P-голос и чат</title>
     <meta name="description" content="Gamers Speak (GS) — приватный P2P-мессенджер с локальной историей, сквозным шифрованием, голосовыми комнатами и IPFS." />
     <meta name="theme-color" content="#0E1116" />
@@ -11,21 +11,6 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
-    <script>
-      // Paint the saved theme before the first frame; the app then re-syncs it
-      // from settings in IndexedDB.
-      try {
-        var saved = localStorage.getItem('gs-theme') || 'dark';
-        var resolved =
-          saved === 'system'
-            ? window.matchMedia('(prefers-color-scheme: light)').matches
-              ? 'light'
-              : 'dark'
-            : saved;
-        document.documentElement.dataset.theme = resolved;
-        if (resolved === 'light') document.documentElement.classList.remove('dark');
-      } catch (e) {}
-    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -33,7 +18,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-canvas text-ink antialiased selection:bg-accent/30 selection:text-white overflow-hidden">
+  <body class="bg-[#0E1116] text-[#E6EBF2] antialiased selection:bg-[#3B82F6]/30 selection:text-white overflow-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
