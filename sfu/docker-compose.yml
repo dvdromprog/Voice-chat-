@@ -1,0 +1,19 @@
+# SFU на любом хостинге с Docker:
+#   echo "SFU_TOKEN=$(openssl rand -base64 18 | tr -d '/+=') " > .env
+#   echo "SFU_ANNOUNCED_IP=$(curl -s ifconfig.me)" >> .env
+#   docker compose up -d --build
+services:
+  sfu:
+    build: .
+    image: gamers-speak-sfu:latest
+    container_name: gs-sfu
+    restart: unless-stopped
+    # Host networking keeps mediasoup ICE candidates on the real interface and
+    # avoids publishing 100 media ports twice. Caddy on the host proxies 127.0.0.1:4443.
+    network_mode: host
+    env_file: .env
+    environment:
+      SFU_PORT: ${SFU_PORT:-4443}
+      SFU_MAX_PEERS: ${SFU_MAX_PEERS:-64}
+      SFU_RTC_MIN_PORT: ${SFU_RTC_MIN_PORT:-40000}
+      SFU_RTC_MAX_PORT: ${SFU_RTC_MAX_PORT:-40100}

@@ -3,6 +3,9 @@
 Мини-сервер (mediasoup) для голосовых комнат на 32+ участников. Ставится на любой VPS,
 приложение подключается к нему по адресу — никаких аккаунтов и внешних сервисов.
 
+Три способа поставить: одной командой (`install.sh`, systemd + Caddy), через Docker
+(`docker compose up -d --build`) или бесплатно на Oracle Cloud Always Free (пошагово ниже).
+
 ## Что нужно от VPS
 
 | Участников | CPU | RAM | Канал |
@@ -26,6 +29,114 @@ sudo SFU_DOMAIN=sfu.example.com bash install.sh
 откроет порты и (если задан `SFU_DOMAIN`, указывающий на IP сервера) поднимет Caddy
 с сертификатом. В конце он печатает адрес и токен — их нужно вставить в приложении.
 Без домена сервер поднимется на `http://IP:4443` (годится только для локальных тестов).
+
+## Docker (любой хостинг одной командой)
+
+Нужен только Docker — подойдёт Ubuntu, Debian, Fedora, любой VPS или даже домашний сервер
+с публичным IP.
+
+```bash
+git clone https://github.com/dvdromprog/Voice-chat-.git
+cd Voice-chat-/sfu
+docker build -t gamers-speak-sfu .
+
+docker run -d --name gs-sfu --restart unless-stopped --network host \
+  -e SFU_TOKEN="$(openssl rand -base64 18 | tr -d '/+=')" \
+  -e SFU_ANNOUNCED_IP="$(curl -s ifconfig.me)" \
+  gamers-speak-sfu
+
+docker logs gs-sfu            # покажет предупреждения, если чего-то не хватает
+curl -s localhost:4443/health # {"ok":true,...}
+```
+
+Токен из команды выше нужно сохранить — он понадобится в приложении. Проще через compose:
+
+```bash
+cd Voice-chat-/sfu
+cp .env.example .env      # впишите SFU_TOKEN и SFU_ANNOUNCED_IP
+docker compose up -d --build
+```
+
+Обновление сервера: `git pull && docker compose up -d --build`.
+
+Почему `--network host`: mediasoup отдаёт ICE-кандидаты с реального интерфейса, и хост-сеть
+избавляет от двойного проброса сотни медиа-портов. Хост-сеть работает на Linux (на macOS/Windows
+публикуйте порты явно: `-p 4443:4443 -p 40000-40100:40000-40100/udp`).
+
+HTTPS перед контейнером — тем же Caddy на хосте:
+
+```
+sfu.example.com {
+    reverse_proxy 127.0.0.1:4443
+}
+```
+
+## Oracle Cloud Always Free за 15 минут
+
+Бесплатный навсегда ARM-инстанс (до 4 ядер и 24 ГБ RAM) — этого хватает на 64 участника.
+Понадобится банковская карта для верификации (списывается и возвращается небольшая сумма).
+
+1. **Аккаунт.** cloud.oracle.com → Sign Up. Внимательно выбирайте **Home Region**: потом его
+   не поменять, а ARM-ёмкость в популярных регионах (Франкфурт, Амстердам) часто занята.
+2. **Инстанс.** Menu → Compute → Instances → **Create instance**.
+   - Image: **Ubuntu 22.04** (aarch64).
+   - Shape: **Ampere → VM.Standard.A1.Flex**, 2 OCPU / 12 ГБ (лимит free — 4 OCPU / 24 ГБ на всё).
+   - Networking: «Create new virtual cloud network», галочка **Assign a public IPv4 address**.
+   - SSH keys: загрузите свой публичный ключ (`~/.ssh/id_ed25519.pub`).
+   - Create. Через минуту инстанс в состоянии RUNNING, скопируйте **Public IP address**.
+3. **Security List (облачный firewall).** Networking → Virtual Cloud Networks → ваша VCN →
+   Security Lists → **Default Security List** → Add Ingress Rules, по одной:
+
+   | Source | Protocol | Destination port |
+   |---|---|---|
+   | 0.0.0.0/0 | TCP | 22 (обычно уже есть) |
+   | 0.0.0.0/0 | TCP | 80 |
+   | 0.0.0.0/0 | TCP | 443 |
+   | 0.0.0.0/0 | **UDP** | **40000-40100** |
+   | 0.0.0.0/0 | TCP | 40000-40100 (запасной путь, если UDP режут) |
+
+4. **Внутренний firewall.** На образах Oracle Ubuntu по умолчанию работает iptables, который
+   режет всё, кроме SSH — это самая частая причина «сервер жив, а звука нет»:
+
+   ```bash
+   ssh ubuntu@<PUBLIC_IP>
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+   sudo iptables -I INPUT 6 -m state --state NEW -p udp --dport 40000:40100 -j ACCEPT
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 40000:40100 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+
+5. **Домен.** В DNS-провайдере (Cloudflare, Namecheap, reg.ru) создайте запись:
+
+   | Type | Name | Content | Proxy |
+   |---|---|---|---|
+   | A | sfu | `<PUBLIC_IP>` | DNS only (серое облако) |
+
+   Прокси Cloudflare (оранжевое облако) выключите: с ним не выпустится сертификат по HTTP-01,
+   а медиа всё равно идёт напрямую по UDP на IP.
+
+6. **Установка.** На инстансе:
+
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/dvdromprog/Voice-chat-/main/sfu/install.sh
+   sudo SFU_DOMAIN=sfu.example.com SFU_EMAIL=you@example.com bash install.sh
+   ```
+
+   Скрипт поставит Node.js, сгенерирует токен, поднимет systemd-юнит и Caddy с сертификатом,
+   откроет порты в ufw (если он включён) и напечатает адрес и токен.
+
+7. **Проверка.**
+
+   ```bash
+   curl -s https://sfu.example.com/health   # {"ok":true,...,"authRequired":true}
+   ```
+
+   Адрес и токен вставьте в приложении: Настройки → «Свой SFU» → «Проверить сервер».
+
+Про бесплатный тариф: Oracle может освобождать простаивающие Always Free инстансы (idle reclaim) —
+сервер с реальными пользователями или простой мониторинг раз в сутки этого избегает. Если ARM-ёмкость
+не выдаётся, попробуйте другой Availability Domain или регион; как резерв — платный VPS за €4/мес.
 
 ## Установка вручную
 
