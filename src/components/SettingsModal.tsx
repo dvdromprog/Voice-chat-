@@ -38,7 +38,12 @@ import {
 } from '../lib/db';
 import { generateIdentityKeyPair } from '../lib/crypto';
 import { formatBytes, testKuboConnection } from '../lib/ipfs';
-import { APP_VERSION, checkForUpdates, openExternal } from '../lib/updater';
+import {
+  APP_VERSION,
+  IS_PACKAGED_APP,
+  checkForUpdates,
+  openExternal,
+} from '../lib/updater';
 import type { UpdateInfo } from '../lib/updater';
 
 export type SettingsTab = 'audio' | 'ipfs' | 'network' | 'profile' | 'storage';
@@ -747,22 +752,30 @@ export function SettingsModal({
                     </div>
                     <span className="font-mono text-[11px] text-[#8B95A5]">v{APP_VERSION}</span>
                   </div>
-                  <label className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2.5 text-xs cursor-pointer">
-                    <span className="text-[#D1D8E2]">
-                      Автоматически проверять новые версии при запуске
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={draftSettings.updates.autoCheck}
-                      onChange={(e) =>
-                        setDraftSettings((prev) => ({
-                          ...prev,
-                          updates: { ...prev.updates, autoCheck: e.target.checked },
-                        }))
-                      }
-                      className="h-4 w-4 accent-[#3B82F6]"
-                    />
-                  </label>
+                  {IS_PACKAGED_APP ? (
+                    <label className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2.5 text-xs cursor-pointer">
+                      <span className="text-[#D1D8E2]">
+                        Автоматически проверять новые версии при запуске
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={draftSettings.updates.autoCheck}
+                        onChange={(e) =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            updates: { ...prev.updates, autoCheck: e.target.checked },
+                          }))
+                        }
+                        className="h-4 w-4 accent-[#3B82F6]"
+                      />
+                    </label>
+                  ) : (
+                    <p className="rounded-lg border border-white/[0.06] bg-[#151A22] px-3 py-2.5 text-[11px] leading-relaxed text-[#8B95A5]">
+                      В браузере уведомления о версиях не показываются: страница всегда
+                      открывает свежую сборку, обновлять нечего. Баннер с кнопкой «Скачать»
+                      появляется только в установленном приложении.
+                    </p>
+                  )}
                   <label className="block space-y-1.5">
                     <span className="text-xs text-[#8B95A5]">
                       GitHub-токен (нужен для приватного репозитория; хранится только на устройстве)
