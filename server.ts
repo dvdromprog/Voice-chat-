@@ -22,7 +22,6 @@ interface SignalClient {
   fingerprint?: string;
   roomCode: string;
   avatarColor?: string;
-  hostMode?: boolean;
 }
 
 interface SignalPayload {
@@ -34,7 +33,6 @@ interface SignalPayload {
   publicKey?: string;
   fingerprint?: string;
   avatarColor?: string;
-  hostMode?: boolean;
   data?: unknown;
 }
 
@@ -79,12 +77,6 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, mode: 'stateless-signal-relay' });
   });
 
-  // Legacy pretty links (/j/<code>) become hash routes so the relative asset
-  // paths of the built frontend keep resolving.
-  app.get(/^\/(j|v)\/([^/]+)\/?$/, (req, res) => {
-    res.redirect(302, `/#/${req.params[0]}/${req.params[1]}`);
-  });
-
   const server = http.createServer(app);
 
   // Ephemeral signaling WebSocket on /ws/signal
@@ -116,9 +108,6 @@ async function startServer(): Promise<void> {
         const publicKey = typeof msg.publicKey === 'string' ? msg.publicKey.slice(0, 1024) : undefined;
         const fingerprint = typeof msg.fingerprint === 'string' ? msg.fingerprint.slice(0, 64) : undefined;
         const avatarColor = typeof msg.avatarColor === 'string' ? msg.avatarColor.slice(0, 16) : undefined;
-        // The host is the room's server; announcing it in the roster lets guests
-        // pick the star topology before any WebRTC handshake happens.
-        const hostMode = msg.hostMode === true;
 
         let room = rooms.get(roomCode);
         if (!room) {
@@ -135,19 +124,9 @@ async function startServer(): Promise<void> {
             publicKey: p.publicKey,
             fingerprint: p.fingerprint,
             avatarColor: p.avatarColor,
-            hostMode: p.hostMode === true,
           }));
 
-        const client: SignalClient = {
-          ws,
-          peerId,
-          name,
-          publicKey,
-          fingerprint,
-          roomCode,
-          avatarColor,
-          hostMode,
-        };
+        const client: SignalClient = { ws, peerId, name, publicKey, fingerprint, roomCode, avatarColor };
         room.set(peerId, client);
         joinedRooms.set(roomCode, client);
 
@@ -169,7 +148,6 @@ async function startServer(): Promise<void> {
                 publicKey,
                 fingerprint,
                 avatarColor,
-                hostMode,
               },
             });
           }

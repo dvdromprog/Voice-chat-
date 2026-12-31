@@ -24,7 +24,6 @@ import {
 } from './audio';
 import type { PrevAudioByteSample } from './audio';
 import { HostMixer } from './host-mixer';
-import { MAX_MESH_PEERS, MAX_ROOM_PEERS } from './limits';
 
 const FILE_CHUNK_SIZE = 16 * 1024; // 16KB encrypted chunks keep RAM low & prevent SCTP stalls
 
@@ -40,13 +39,11 @@ interface WireTextMessage {
   timestamp: number;
   encrypted: EncryptedBlob;
   file?: FileAttachmentMeta;
-  system?: boolean;
 }
 
 interface WirePresence {
   kind: 'presence';
   peerId: string;
-  hostMode?: boolean;
   name: string;
   avatarColor: string;
   fingerprint: string;
@@ -87,28 +84,13 @@ interface WireSyncRequest {
   roomSignalCode: string;
 }
 
-// Guests ask the host (the room's server) for the message backlog it keeps.
-interface WireHistoryRequest {
-  kind: 'history-req';
-  roomSignalCode: string;
-  limit?: number;
-}
-
-interface WireHistoryResponse {
-  kind: 'history-res';
-  roomSignalCode: string;
-  messages: WireTextMessage[];
-}
-
 type WirePacket =
   | WireTextMessage
   | WirePresence
   | WireFileStart
   | WireFileChunk
   | WireFileEnd
-  | WireSyncRequest
-  | WireHistoryRequest
-  | WireHistoryResponse;
+  | WireSyncRequest;
 
 interface PeerSlot {
   peerId: string;
@@ -154,26 +136,6 @@ export interface P2PCallbacks {
   onAudioStats: (stats: AudioStats | null) => void;
   onSignalingState: (state: 'connected' | 'local-only' | 'connecting') => void;
   onSyncRequested: (roomSignalCode: string, fromPeerId: string) => void;
-  /** A guest asked for the backlog this device keeps for the room. */
-  onHistoryRequested: (roomSignalCode: string, fromPeerId: string) => void;
-  /** The host answered with its backlog. */
-  onHistoryReceived: (roomSignalCode: string, messages: WireTextMessage[]) => void;
-  /** A peer discovered that this device is the room host. */
-  onHostDiscovered: (roomSignalCode: string, hostPeerId: string) => void;
-  /** A room refused a connection because it is full. */
-  onRoomCapacity: (roomSignalCode: string, peers: number, capacity: number) => void;
-}
-
-function toCloneableSignal(data: unknown): unknown {
-  if (!data || typeof data !== 'object') return data;
-  const sdp = (data as { sdp?: unknown }).sdp;
-  if (sdp && typeof sdp === 'object' && 'type' in sdp) {
-    // RTCSessionDescription is not structured-cloneable, so BroadcastChannel
-    // rejects it; send the plain {type, sdp} form instead.
-    const plain = sdp as { type: string; sdp?: string };
-    return {...(data as Record<string, unknown>), sdp: {type: plain.type, sdp: plain.sdp}};
-  }
-  return data;
 }
 
 export class VolnaP2PEngine {
@@ -197,10 +159,7 @@ export class VolnaP2PEngine {
   private disposed = false;
   private hostRooms = new Map<string, { isHost: boolean; hostPeerId?: string }>();
   private roster = new Map<string, Map<string, PeerPresence>>();
-  /** Mesh rooms that already hold their maximum number of participants. */
-  private fullRooms = new Set<string>();
   private hostMixer: HostMixer | null = null;
-  private historyRequested = new Set<string>();
 
   constructor(
     profile: UserProfile,
@@ -223,80 +182,6 @@ export class VolnaP2PEngine {
   setRoomHostMode(roomSignalCode: string, isHost: boolean, hostPeerId?: string): void {
     this.hostRooms.set(roomSignalCode, { isHost, hostPeerId });
     if (isHost && !this.hostMixer) this.hostMixer = new HostMixer();
-  }
-
-  private roomPeerCount(roomSignalCode: string): number {
-    let count = 0;
-    for (const slot of this.peers.values()) {
-      if (slot.roomSignalCode === roomSignalCode) count++;
-    }
-    return count;
-  }
-
-  /** Everyone we know about in the room: direct peers plus relayed roster. */
-  private roomParticipantCount(roomSignalCode: string): number {
-    const ids = new Set<string>();
-    for (const slot of this.peers.values()) {
-      if (slot.roomSignalCode === roomSignalCode) ids.add(slot.peerId);
-    }
-    const roomRoster = this.roster.get(roomSignalCode);
-    if (roomRoster) for (const peerId of roomRoster.keys()) ids.add(peerId);
-    return ids.size;
-  }
-
-  private capacityFor(roomSignalCode: string): number {
-    return this.hostRooms.has(roomSignalCode) ? MAX_ROOM_PEERS : MAX_MESH_PEERS;
-  }
-
-  /** The host keeps the room backlog; every guest asks it once per connection. */
-  private requestHistoryFrom(slot: PeerSlot): void {
-    if (this.isHostOf(slot.roomSignalCode)) return;
-    if (slot.dataChannel?.readyState !== 'open') return;
-    const key = slot.roomSignalCode + ':' + slot.peerId;
-    if (this.historyRequested.has(key)) return;
-    this.historyRequested.add(key);
-    slot.dataChannel.send(
-      JSON.stringify({
-        kind: 'history-req',
-        roomSignalCode: slot.roomSignalCode,
-        limit: 200,
-      } satisfies WireHistoryRequest)
-    );
-  }
-
-  sendHistory(roomSignalCode: string, toPeerId: string, messages: WireTextMessage[]): void {
-    const slot = this.peers.get(toPeerId);
-    if (slot?.dataChannel?.readyState !== 'open' || messages.length === 0) return;
-    const CHUNK = 20;
-    for (let i = 0; i < messages.length; i += CHUNK) {
-      slot.dataChannel.send(
-        JSON.stringify({
-          kind: 'history-res',
-          roomSignalCode,
-          messages: messages.slice(i, i + CHUNK),
-        } satisfies WireHistoryResponse)
-      );
-    }
-  }
-
-  /**
-   * A guest learns from presence that its peer is the room host: keep only the
-   * star link (host relays chat, files and voice) and pull the backlog.
-   */
-  private adoptHost(slot: PeerSlot): void {
-    this.keepOnlyHost(slot.roomSignalCode, slot.peerId);
-    this.requestHistoryFrom(slot);
-  }
-
-  /** Drops every non-host link and remembers the star topology. */
-  private keepOnlyHost(code: string, hostPeerId: string): void {
-    this.setRoomHostMode(code, false, hostPeerId);
-    this.callbacks.onHostDiscovered(code, hostPeerId);
-    for (const other of Array.from(this.peers.values())) {
-      if (other.roomSignalCode === code && other.peerId !== hostPeerId) {
-        this.removePeer(other.peerId);
-      }
-    }
   }
 
   private isHostOf(roomSignalCode: string): boolean {
@@ -438,20 +323,6 @@ export class VolnaP2PEngine {
         try {
           const msg = JSON.parse(event.data as string);
           if (msg.type === 'peers' && Array.isArray(msg.peers)) {
-            this.adoptRosterHost(msg.roomCode, msg.peers);
-            // The roster also announces the host, so a hosted room is never
-            // mistaken for a mesh one and never hits the smaller mesh cap.
-            if (!this.hostRooms.has(msg.roomCode)) {
-              const roomSize = msg.peers.filter(
-                (p: { peerId: string }) => p.peerId !== this.profile.peerId
-              ).length + 1;
-              if (roomSize > MAX_MESH_PEERS) {
-                this.fullRooms.add(msg.roomCode);
-                this.callbacks.onRoomCapacity(msg.roomCode, roomSize - 1, MAX_MESH_PEERS);
-                return;
-              }
-              this.fullRooms.delete(msg.roomCode);
-            }
             for (const p of msg.peers) {
               if (p.peerId === this.profile.peerId) continue;
               if (this.profile.peerId > p.peerId) {
@@ -467,8 +338,6 @@ export class VolnaP2PEngine {
           } else if (msg.type === 'peer-joined' && msg.peer) {
             const p = msg.peer;
             if (p.peerId === this.profile.peerId) return;
-            this.adoptRosterHost(msg.roomCode, [p]);
-            if (this.fullRooms.has(msg.roomCode)) return;
             if (this.profile.peerId > p.peerId) {
               void this.initiatePeerConnection(msg.roomCode, {
                 peerId: p.peerId,
@@ -525,21 +394,6 @@ export class VolnaP2PEngine {
     }
   }
 
-  /** Learns the star topology from the relay roster, before any handshake. */
-  private adoptRosterHost(
-    roomSignalCode: string,
-    peers: { peerId: string; hostMode?: boolean }[]
-  ): void {
-    if (this.isHostOf(roomSignalCode)) return;
-    const host = peers.find((p) => p.hostMode && p.peerId !== this.profile.peerId);
-    if (!host) return;
-    const current = this.hostRooms.get(roomSignalCode);
-    if (current && current.hostPeerId === host.peerId) return;
-    this.keepOnlyHost(roomSignalCode, host.peerId);
-    const slot = this.peers.get(host.peerId);
-    if (slot) this.requestHistoryFrom(slot);
-  }
-
   private sendWsJoin(roomCode: string): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(
@@ -551,7 +405,6 @@ export class VolnaP2PEngine {
         avatarColor: this.profile.avatarColor,
         fingerprint: this.profile.fingerprint,
         publicKey: JSON.stringify(this.profile.publicKeyJwk),
-        hostMode: this.isHostOf(roomCode),
       })
     );
   }
@@ -568,17 +421,13 @@ export class VolnaP2PEngine {
         })
       );
     }
-    try {
-      this.bc?.postMessage({
-        type: 'signal',
-        roomCode,
-        peerId: this.profile.peerId,
-        to: toPeerId,
-        data: toCloneableSignal(data),
-      } satisfies BroadcastEnvelope);
-    } catch {
-      // BroadcastChannel is only a same-device fallback; the relay stays authoritative.
-    }
+    this.bc?.postMessage({
+      type: 'signal',
+      roomCode,
+      peerId: this.profile.peerId,
+      to: toPeerId,
+      data,
+    } satisfies BroadcastEnvelope);
   }
 
   syncRoomSubscriptions(rooms: Room[]): void {
@@ -678,18 +527,16 @@ export class VolnaP2PEngine {
       },
     };
 
-    // Host mode: send this guest a personal mix (everyone except themselves).
-    // The mix already carries the host mic, so the raw local track must not be
-    // added on top — that would double the host's voice for late joiners.
-    const hostMix =
-      this.isHostOf(roomSignalCode) && this.hostMixer
-        ? this.hostMixer.getMixFor(remote.peerId)
-        : null;
-    if (hostMix) {
-      for (const track of hostMix.getAudioTracks()) {
-        pc.addTrack(track, hostMix);
+    // Host mode: send this guest a personal mix (everyone except themselves)
+    if (this.isHostOf(roomSignalCode) && this.hostMixer) {
+      const mix = this.hostMixer.getMixFor(remote.peerId);
+      for (const track of mix.getAudioTracks()) {
+        pc.addTrack(track, mix);
       }
-    } else if (this.localStream && this.activeVoiceRoomCode === roomSignalCode) {
+    }
+
+    // Attach active voice stream tracks if we are currently in voice in this room
+    if (this.localStream && this.activeVoiceRoomCode === roomSignalCode) {
       for (const track of this.localStream.getAudioTracks()) {
         pc.addTrack(track, this.localStream);
       }
@@ -782,9 +629,6 @@ export class VolnaP2PEngine {
             roomSignalCode: slot.roomSignalCode,
           } satisfies WireSyncRequest)
         );
-        if (this.hostRooms.get(slot.roomSignalCode)?.hostPeerId === slot.peerId) {
-          this.requestHistoryFrom(slot);
-        }
       }
     };
 
@@ -813,12 +657,6 @@ export class VolnaP2PEngine {
     const hostMode = this.hostRooms.get(roomSignalCode);
     if (hostMode && !hostMode.isHost && remote.peerId !== hostMode.hostPeerId) {
       return; // guests only connect to the host
-    }
-    const capacity = this.capacityFor(roomSignalCode);
-    const current = this.roomParticipantCount(roomSignalCode);
-    if (this.fullRooms.has(roomSignalCode) || current >= capacity) {
-      this.callbacks.onRoomCapacity(roomSignalCode, current, capacity);
-      return;
     }
     const slot = this.createPeerSlot(roomSignalCode, remote);
     if (slot.dataChannel) return;
@@ -849,33 +687,16 @@ export class VolnaP2PEngine {
     const payload = raw as {
       sdp?: RTCSessionDescriptionInit;
       candidate?: RTCIceCandidateInit;
-      reject?: string;
       name?: string;
       avatarColor?: string;
       fingerprint?: string;
       publicKeyJwk?: JsonWebKey;
     };
 
-    if (payload.reject) {
-      const capacity = this.capacityFor(roomSignalCode);
-      this.callbacks.onRoomCapacity(roomSignalCode, this.roomPeerCount(roomSignalCode), capacity);
-      this.removePeer(fromPeerId);
-      return;
-    }
-
     if (payload.sdp) {
       const hostMode = this.hostRooms.get(roomSignalCode);
       if (hostMode && !hostMode.isHost && fromPeerId !== hostMode.hostPeerId) {
         return; // guests only accept offers from the host
-      }
-      if (payload.sdp.type === 'offer' && !this.peers.has(fromPeerId)) {
-        const capacity = this.capacityFor(roomSignalCode);
-        const current = this.roomParticipantCount(roomSignalCode);
-        if (this.fullRooms.has(roomSignalCode) || current >= capacity) {
-          this.sendSignal(roomSignalCode, fromPeerId, { reject: 'room-full' });
-          this.callbacks.onRoomCapacity(roomSignalCode, current, capacity);
-          return;
-        }
       }
       let slot = this.peers.get(fromPeerId);
       if (!slot) {
@@ -943,13 +764,8 @@ export class VolnaP2PEngine {
       return;
     }
 
-    // Host mode: relay packets from one guest to all other guests. Backlog
-    // requests/responses are point-to-point and never relayed.
-    if (
-      this.isHostOf(slot.roomSignalCode) &&
-      packet.kind !== 'history-req' &&
-      packet.kind !== 'history-res'
-    ) {
+    // Host mode: relay packets from one guest to all other guests
+    if (this.isHostOf(slot.roomSignalCode)) {
       for (const other of this.peers.values()) {
         if (
           other.roomSignalCode === slot.roomSignalCode &&
@@ -995,9 +811,6 @@ export class VolnaP2PEngine {
       slot.presence.muted = packet.muted;
       slot.presence.speaking = packet.speaking;
       this.emitPeersForRoom(slot.roomSignalCode);
-      if (packet.hostMode && !this.isHostOf(slot.roomSignalCode)) {
-        this.adoptHost(slot);
-      }
     } else if (packet.kind === 'msg') {
       if (this.seenMessageIds.has(packet.id)) return;
       this.seenMessageIds.add(packet.id);
@@ -1008,10 +821,6 @@ export class VolnaP2PEngine {
       this.callbacks.onMessageReceived(packet.roomSignalCode, packet);
     } else if (packet.kind === 'sync-req') {
       this.callbacks.onSyncRequested(packet.roomSignalCode, slot.peerId);
-    } else if (packet.kind === 'history-req') {
-      this.callbacks.onHistoryRequested(packet.roomSignalCode, slot.peerId);
-    } else if (packet.kind === 'history-res') {
-      this.callbacks.onHistoryReceived(packet.roomSignalCode, packet.messages);
     } else if (packet.kind === 'file-start') {
       this.incomingFiles.set(packet.fileId, {
         meta: packet,
@@ -1091,7 +900,6 @@ export class VolnaP2PEngine {
       inVoice: this.activeVoiceRoomCode === slot.roomSignalCode,
       muted: this.localMuted,
       speaking: this.localSpeaking,
-      hostMode: this.isHostOf(slot.roomSignalCode) || undefined,
     };
     slot.dataChannel.send(JSON.stringify(payload));
   }

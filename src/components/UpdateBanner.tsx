@@ -48,17 +48,17 @@ export function UpdateBanner() {
   if (!update && !voiceUnsupported) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-[70] flex flex-col items-center gap-2 px-3 sm:px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-3 z-[70] flex flex-col items-center gap-2 px-4">
       {update && (
-        <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-accent/40 bg-surface/95 px-4 py-2.5 shadow-2xl backdrop-blur">
-          <div className="min-w-0 flex-1 text-xs text-ink">
-            <span className="font-semibold text-accent-soft">Gamers Speak {update.version}</span>{' '}
+        <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-[#6366F1]/40 bg-[#131A2E]/95 px-4 py-2.5 shadow-2xl backdrop-blur">
+          <div className="min-w-0 flex-1 text-xs text-[#E8EDF4]">
+            <span className="font-semibold text-[#A5B4FC]">Gamers Speak {update.version}</span>{' '}
             доступен — у вас {APP_VERSION}.
           </div>
           <button
             type="button"
             onClick={() => void openExternal(update.url)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent-hover px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover transition-colors"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#6366F1] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4F46E5] transition-colors"
           >
             <Download className="h-3.5 w-3.5" />
             Скачать
@@ -69,7 +69,7 @@ export function UpdateBanner() {
               localStorage.setItem(DISMISS_KEY, update.version);
               setUpdate(null);
             }}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-elevated-strong hover:text-ink-strong transition-colors"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8B95A5] hover:bg-white/[0.08] hover:text-white transition-colors"
             title="Позже"
           >
             <X className="h-3.5 w-3.5" />
@@ -78,16 +78,16 @@ export function UpdateBanner() {
       )}
 
       {voiceUnsupported && (
-        <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-warn/40 bg-surface/95 px-4 py-2.5 shadow-2xl backdrop-blur">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />
-          <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-warn-soft">
+        <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#1E1608]/95 px-4 py-2.5 shadow-2xl backdrop-blur">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-[#F59E0B]" />
+          <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-[#FCD34D]">
             Голосовые функции недоступны: среда не поддерживает WebRTC/getUserMedia. На Linux
             нужен свежий WebKitGTK (≥ 2.44) и GStreamer-плагины; в браузере — HTTPS.
           </div>
           <button
             type="button"
             onClick={() => setVoiceUnsupported(false)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-elevated-strong hover:text-ink-strong transition-colors"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#8B95A5] hover:bg-white/[0.08] hover:text-white transition-colors"
             title="Скрыть"
           >
             <X className="h-3.5 w-3.5" />

@@ -12,9 +12,9 @@ pkg.version = version;
 fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 
 const confPath = 'src-tauri/tauri.conf.json';
-const conf = fs.readFileSync(confPath, 'utf8');
-// Rewrite the field in place so the file keeps its original formatting.
-fs.writeFileSync(confPath, conf.replace(/("version":\s*")[^"]*(")/, '$1' + version + '$2'));
+const conf = JSON.parse(fs.readFileSync(confPath, 'utf8'));
+conf.version = version;
+fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + '\n');
 
 const cargoPath = 'src-tauri/Cargo.toml';
 let cargo = fs.readFileSync(cargoPath, 'utf8');
