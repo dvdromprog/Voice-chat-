@@ -778,6 +778,18 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
+  // Hardware keyboards and desktop windows: Escape leaves the overlays.
+  useEffect(() => {
+    if (!mobileMenuOpen && !inspectorTab) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (mobileMenuOpen) setMobileMenuOpen(false);
+      else setInspectorTab(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen, inspectorTab]);
+
   const handleDeleteCurrentRoom = async () => {
     if (!activeRoom) return;
     if (voiceRoomId === activeRoom.id) handleLeaveVoice();
@@ -903,7 +915,7 @@ export default function App() {
 
       {/* Left Rail + Sidebar */}
       <div
-        className={`fixed inset-y-0 left-0 z-40 flex h-full transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`safe-y fixed inset-y-0 left-0 z-40 flex h-[100dvh] transition-transform duration-200 md:static md:h-full md:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -997,14 +1009,24 @@ export default function App() {
             <h1 className="truncate text-sm font-semibold text-[#E8EDF4]">
               {sidebarView === 'dms' ? 'Личные P2P' : activeGroup?.name || 'Gamers Speak'}
             </h1>
-            <button
-              type="button"
-              onClick={() => setCreateMode(sidebarView === 'dms' ? 'dm' : 'room')}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8B95A5] hover:bg-white/[0.06] hover:text-white transition-colors"
-              title={sidebarView === 'dms' ? 'Новый личный P2P-чат' : 'Создать комнату'}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCreateMode(sidebarView === 'dms' ? 'dm' : 'room')}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[#8B95A5] transition-colors hover:bg-white/[0.06] hover:text-white"
+                title={sidebarView === 'dms' ? 'Новый личный P2P-чат' : 'Создать комнату'}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[#8B95A5] transition-colors hover:bg-white/[0.06] hover:text-white md:hidden"
+                title="Закрыть меню"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Segmented switcher */}
@@ -1409,7 +1431,11 @@ export default function App() {
               </button>
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center max-w-md mx-auto text-center">
+            <div
+              className={`mx-auto flex max-w-md flex-col items-center text-center ${
+                activeRoom.kind === 'voice' ? 'pt-4 pb-2' : 'h-full justify-center'
+              }`}
+            >
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#151A22] text-[#3B82F6]">
                 {activeRoom.kind === 'voice' ? (
                   <Volume2 className="h-6 w-6" />
@@ -1424,22 +1450,13 @@ export default function App() {
                 {activeRoom.topic ||
                   'Сообщения в этой комнате шифруются локально ключом AES-GCM 256 и не покидают ваше устройство без прямого P2P-подключения.'}
               </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInspectorTab('p2p')}
-                  className="rounded-lg border border-white/[0.1] bg-[#151A22] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#1E2530]"
-                >
-                  Пригласить по P2P
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="rounded-lg border border-white/[0.1] bg-[#151A22] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#1E2530]"
-                >
-                  Отправить файл / IPFS
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="mt-4 rounded-lg border border-white/[0.1] bg-[#151A22] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#1E2530]"
+              >
+                Отправить файл / IPFS
+              </button>
             </div>
           ) : (
             <div className="mx-auto max-w-3xl space-y-1">
@@ -1687,7 +1704,7 @@ export default function App() {
       {/* Mobile Inspector Overlay */}
       {activeRoom && inspectorTab && (
         <div
-          className="fixed inset-0 z-40 flex justify-end bg-black/60 lg:hidden"
+          className="safe-overlay fixed inset-0 z-40 flex justify-end bg-black/60 lg:hidden"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setInspectorTab(null);
           }}

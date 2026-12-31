@@ -97,7 +97,7 @@ export function CreateModal({
         </div>
 
         {/* Mode switcher for convenience */}
-        <div className="flex gap-1 border-b border-white/[0.06] bg-[#0B0E13] px-4 py-2 overflow-x-auto">
+        <div className="grid grid-cols-2 gap-1 border-b border-white/[0.06] bg-[#0B0E13] px-4 py-2 sm:flex">
           {(
             [
               ['join', 'Войти по коду'],
@@ -113,7 +113,7 @@ export function CreateModal({
                 setActiveMode(m);
                 setError(null);
               }}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:shrink-0 sm:whitespace-nowrap sm:py-1 ${
                 activeMode === m
                   ? 'bg-[#1D2430] text-[#E8EDF4]'
                   : 'text-[#8B95A5] hover:text-white'
@@ -221,13 +221,13 @@ export function CreateModal({
           {activeMode === 'group' && (
             <div className="space-y-2">
               <span className="block text-xs text-[#8B95A5]">Цвет значка</span>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-8 gap-1.5">
                 {AVATAR_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setColor(c)}
-                    className={`h-7 w-7 rounded-lg ${color === c ? 'ring-2 ring-white' : 'opacity-75 hover:opacity-100'}`}
+                    className={`aspect-square w-full rounded-lg ${color === c ? 'ring-2 ring-white' : 'opacity-75 hover:opacity-100'}`}
                     style={{ backgroundColor: c }}
                     aria-label={`Цвет ${c}`}
                   />

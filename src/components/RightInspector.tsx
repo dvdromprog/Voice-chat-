@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   Globe,
@@ -21,7 +22,7 @@ import type {
   UserProfile,
 } from '../types/volna';
 import { buildIpfsGatewayUrl, extractIpfsCid, formatBytes } from '../lib/ipfs';
-import { buildInviteLink, buildInviteLinkOrEmpty, buildShareText } from '../lib/invite';
+import { buildInviteLinkOrEmpty, buildShareText } from '../lib/invite';
 
 interface RightInspectorProps {
   tab: 'p2p' | 'files';
@@ -311,53 +312,25 @@ export function RightInspector({
                   </>
                 )}
               </button>
-              <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#151A22] px-3 py-2.5">
-                <code className="flex-1 truncate font-mono text-xs text-[#E8EDF4]">
-                  {room.signalCode}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void copyText('sig-code', room.signalCode)}
-                  className="inline-flex items-center gap-1 rounded-md bg-[#1F2632] px-2 py-1 text-[11px] font-medium text-[#E8EDF4] hover:bg-[#2A3342] transition-colors whitespace-nowrap shrink-0"
-                >
-                  {copiedId === 'sig-code' ? (
-                    <>
-                      <Check className="h-3 w-3 text-[#22C55E]" />
-                      <span>Скопировано</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" />
-                      <span>Копия</span>
-                    </>
-                  )}
-                </button>
-              </div>
-              {buildInviteLinkOrEmpty(room.signalCode, room.kind, signalServerUrl) && (
               <button
                 type="button"
-                onClick={() =>
-                  void copyText('invite-link', buildInviteLink(room.signalCode, room.kind, signalServerUrl))
-                }
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#3B82F6]/40 bg-[#3B82F6]/15 px-3 py-2 text-xs font-medium text-[#93C5FD] hover:bg-[#3B82F6]/25 transition-colors"
+                onClick={() => void copyText('sig-code', room.signalCode)}
+                className="flex w-full items-center gap-2 rounded-xl border border-white/[0.07] bg-[#151A22] px-3 py-2.5 text-left transition-colors hover:bg-[#1B2129]"
+                title="Скопировать код комнаты"
               >
-                {copiedId === 'invite-link' ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#22C55E]" />
-                    <span>Ссылка скопирована</span>
-                  </>
+                <code className="min-w-0 flex-1 truncate font-mono text-xs text-[#E8EDF4]">
+                  {room.signalCode}
+                </code>
+                {copiedId === 'sig-code' ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#22C55E]" />
                 ) : (
-                  <>
-                    <Link2 className="h-3.5 w-3.5" />
-                    <span>Скопировать ссылку-приглашение</span>
-                  </>
+                  <Copy className="h-3.5 w-3.5 shrink-0 text-[#8B95A5]" />
                 )}
               </button>
-              )}
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
-                Отправьте ссылку собеседнику — она откроет приложение и сразу подключит к комнате.
-                Нужен доступный сигналинг-сервер (Настройки → «Сервер и обновления») или одна локальная сеть.
-                История не проходит через сервер.
+                {buildInviteLinkOrEmpty(room.signalCode, room.kind, signalServerUrl)
+                  ? 'Собеседник откроет ссылку — приложение сразу подключит его к комнате. Нужен доступный сигналинг-сервер (Настройки → «Сервер и обновления»). История через сервер не проходит.'
+                  : 'Отправьте этот код — его вставляют в «Войти по коду». Работает в одной локальной сети или через ваш сигналинг-сервер (Настройки → «Сервер и обновления»).'}
               </p>
             </section>
 
@@ -408,13 +381,15 @@ export function RightInspector({
               </div>
             </section>
 
-            {/* Serverless manual SDP handshake */}
-            <section className="space-y-2.5 border-t border-white/[0.06] pt-4">
-              <div className="text-xs font-semibold text-[#E8EDF4]">
-                Прямое P2P без сервера (Offer / Answer)
-              </div>
+            {/* Serverless manual SDP handshake — advanced, hidden by default */}
+            <details className="group border-t border-white/[0.06] pt-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-[#8B95A5] hover:text-[#E8EDF4]">
+                <span>Дополнительно: соединение без сервера</span>
+                <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="mt-2 space-y-2.5">
               <p className="text-[11px] leading-relaxed text-[#7D8796]">
-                Если нужно соединиться напрямую без сигналинг-сервера, обменяйтесь кодами через любой мессенджер.
+                Если сигналинг-сервер недоступен, обменяйтесь кодами вручную через любой мессенджер.
               </p>
               {room.hostMode && (
                 <div className="rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/10 px-3 py-2 text-[11px] leading-relaxed text-[#86EFAC]">
@@ -494,7 +469,8 @@ export function RightInspector({
                   </button>
                 </div>
               )}
-            </section>
+              </div>
+            </details>
           </>
         ) : (
           <>
