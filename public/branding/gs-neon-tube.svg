@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="tube" x1="96" y1="150" x2="440" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.48" stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#F472B6"/>
+    </linearGradient>
+    <filter id="tube-bloom" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <filter id="tube-halo" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <path id="glyphs" d="M292 198 L240 168 L160 168 L102 256 L160 344 L240 344 L292 314 L292 266 L220 266 M438 186 H350 Q314 186 314 214 Q314 240 348 248 L410 262 Q444 270 444 296 Q444 326 408 326 H320"/>
+  </defs>
+  <path d="M256 24 L444 132 V380 L256 488 L68 380 V132 Z" stroke="url(#tube)" stroke-width="5" opacity="0.3"/>
+  <use href="#glyphs" stroke="url(#tube)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" filter="url(#tube-bloom)" opacity="0.85"/>
+  <use href="#glyphs" stroke="url(#tube)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" filter="url(#tube-halo)" opacity="0.95"/>
+  <use href="#glyphs" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>
+</svg>

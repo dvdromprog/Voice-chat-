@@ -63,6 +63,7 @@ import {
   uploadToKuboNode,
 } from './lib/ipfs';
 import { StreamLevelMonitor, createMicStream } from './lib/audio';
+import { brandLogoUrl } from './lib/brand';
 import { VolnaP2PEngine } from './lib/p2p';
 import { parseInviteHash, clearInviteHash } from './lib/invite';
 import { MessageAttachment } from './components/MessageAttachment';
@@ -917,11 +918,7 @@ export default function App() {
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#151B24] text-[#3B82F6] hover:bg-[#1C2430] transition-colors"
             title="Gamers Speak — приватный P2P-голос и чат"
           >
-            <img
-              src={import.meta.env.BASE_URL + 'logo.svg'}
-              alt="GS"
-              className="h-7 w-7"
-            />
+            <img src={brandLogoUrl(settings.logo)} alt="GS" className="h-7 w-7" />
           </button>
 
           <div className="h-px w-7 bg-white/[0.08]" />
