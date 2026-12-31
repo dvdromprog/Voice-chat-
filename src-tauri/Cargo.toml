@@ -1,6 +1,6 @@
 [package]
 name = "gamers-speak"
-version = "1.0.15"
+version = "1.0.16"
 description = "Gamers Speak (GS) — приватный P2P-голос и чат с E2EE"
 authors = ["dvdromprog"]
 edition = "2021"
