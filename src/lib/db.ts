@@ -14,7 +14,7 @@ import {
 } from './crypto';
 
 const DB_NAME = 'volna_local_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -41,6 +41,13 @@ function openDB(): Promise<IDBDatabase> {
         const msgStore = db.createObjectStore('messages', { keyPath: 'id' });
         msgStore.createIndex('roomId', 'roomId', { unique: false });
         msgStore.createIndex('roomTimestamp', ['roomId', 'timestamp'], { unique: false });
+      }
+      if (!db.objectStoreNames.contains('backups')) {
+        const backupStore = db.createObjectStore('backups', { keyPath: 'id' });
+        backupStore.createIndex('createdAt', 'createdAt', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('backupData')) {
+        db.createObjectStore('backupData', { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains('files')) {
         const fileStore = db.createObjectStore('files', { keyPath: 'fileId' });
@@ -133,6 +140,7 @@ export async function loadSettings(): Promise<AppSettings> {
       : DEFAULT_SETTINGS.iceServers,
     signalServerUrl: stored.signalServerUrl ?? DEFAULT_SETTINGS.signalServerUrl,
     sfu: { ...DEFAULT_SETTINGS.sfu, ...(stored.sfu || {}) },
+    backup: { ...DEFAULT_SETTINGS.backup, ...(stored.backup || {}) },
     updates: { ...DEFAULT_SETTINGS.updates, ...(stored.updates || {}) },
   };
 }
@@ -283,11 +291,18 @@ export async function getStorageStats(): Promise<{
   quotaBytes: number;
   messageCount: number;
   fileCount: number;
+  backupCount: number;
+  backupBytes: number;
 }> {
   const db = await openDB();
-  const tx = db.transaction(['messages', 'files'], 'readonly');
-  const messageCount = await reqToPromise(tx.objectStore('messages').count());
-  const fileCount = await reqToPromise(tx.objectStore('files').count());
+  const tx = db.transaction(['messages', 'files', 'backups'], 'readonly');
+  const [messageCount, fileCount, snapshots] = await Promise.all([
+    reqToPromise(tx.objectStore('messages').count()),
+    reqToPromise(tx.objectStore('files').count()),
+    reqToPromise<SnapshotMeta[]>(tx.objectStore('backups').getAll()),
+  ]);
+  const backupCount = snapshots.length;
+  const backupBytes = snapshots.reduce((sum, item) => sum + (item.bytes || 0), 0);
 
   let usageBytes = 0;
   let quotaBytes = 0;
@@ -300,62 +315,261 @@ export async function getStorageStats(): Promise<{
       // Ignore unsupported quota errors
     }
   }
-  return { usageBytes, quotaBytes, messageCount, fileCount };
+  return { usageBytes, quotaBytes, messageCount, fileCount, backupCount, backupBytes };
 }
 
-export async function exportLocalBackup(): Promise<string> {
-  const db = await openDB();
-  const tx = db.transaction(['kv', 'groups', 'rooms', 'messages'], 'readonly');
-  const profile = await reqToPromise(tx.objectStore('kv').get('profile'));
-  const settings = await reqToPromise(tx.objectStore('kv').get('settings'));
-  const groups = await reqToPromise(tx.objectStore('groups').getAll());
-  const rooms = await reqToPromise(tx.objectStore('rooms').getAll());
-  const messages = await reqToPromise(tx.objectStore('messages').getAll());
-
-  return JSON.stringify(
-    {
-      format: 'volna-local-backup-v1',
-      exportedAt: Date.now(),
-      profile,
-      settings,
-      groups,
-      rooms,
-      messages,
-    },
-    null,
-    2
-  );
+export interface BackupFileRecord {
+  fileId: string;
+  roomId: string;
+  cid: string;
+  name: string;
+  mimeType: string;
+  savedAt: number;
+  size: number;
+  blob?: Blob;
 }
 
-export async function importLocalBackup(jsonText: string): Promise<{
+export interface LocalBackupData {
+  format: 'volna-local-backup-v1';
+  exportedAt: number;
+  profile?: UserProfile;
+  settings?: AppSettings;
+  groups: GroupSpace[];
+  rooms: Room[];
+  messages: StoredMessageRecord[];
+  files: BackupFileRecord[];
+}
+
+export interface BackupRestoreResult {
   groups: number;
   rooms: number;
   messages: number;
-}> {
-  const parsed = JSON.parse(jsonText) as {
-    format?: string;
-    profile?: UserProfile;
-    settings?: AppSettings;
-    groups?: GroupSpace[];
-    rooms?: Room[];
-    messages?: StoredMessageRecord[];
+  files: number;
+}
+
+export interface BackupExport {
+  json: string;
+  omittedFileBytes: number;
+}
+
+// Файлы кэша кладём в копию, только пока они влезают в лимит: иначе одна
+// авто-копия на 200 МБ кэша выест квоту браузера за пару сохранений.
+const MAX_INLINE_FILE_BYTES = 32 * 1024 * 1024;
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBlob(data: string, mimeType: string): Blob {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+}
+
+// Every request must be queued in the same task: awaiting one read before
+// opening the next lets WebKit commit the transaction (TransactionInactiveError),
+// which is why the export button used to do nothing in the packaged app.
+async function collectBackup(includeFiles: boolean): Promise<LocalBackupData> {
+  const db = await openDB();
+  const stores = includeFiles
+    ? ['kv', 'groups', 'rooms', 'messages', 'files']
+    : ['kv', 'groups', 'rooms', 'messages'];
+  const tx = db.transaction(stores, 'readonly');
+  const kv = tx.objectStore('kv');
+  const [profile, settings, groups, rooms, messages, files] = await Promise.all([
+    reqToPromise<UserProfile | undefined>(kv.get('profile')),
+    reqToPromise<AppSettings | undefined>(kv.get('settings')),
+    reqToPromise<GroupSpace[]>(tx.objectStore('groups').getAll()),
+    reqToPromise<Room[]>(tx.objectStore('rooms').getAll()),
+    reqToPromise<StoredMessageRecord[]>(tx.objectStore('messages').getAll()),
+    includeFiles
+      ? reqToPromise<BackupFileRecord[]>(tx.objectStore('files').getAll())
+      : Promise.resolve<BackupFileRecord[]>([]),
+  ]);
+  return {
+    format: 'volna-local-backup-v1',
+    exportedAt: Date.now(),
+    profile,
+    settings,
+    groups,
+    rooms,
+    messages,
+    files: files.map((file) => ({ ...file, size: file.blob?.size || 0 })),
+  };
+}
+
+async function serializeBackup(data: LocalBackupData): Promise<BackupExport> {
+  const fileBytes = data.files.reduce((sum, file) => sum + file.size, 0);
+  const inline = fileBytes <= MAX_INLINE_FILE_BYTES;
+  const files = await Promise.all(
+    data.files.map(async ({ blob, ...rest }) => {
+      if (!inline || !blob) return rest;
+      return { ...rest, dataBase64: await blobToBase64(blob) };
+    })
+  );
+  const json = JSON.stringify({ ...data, files, filesIncluded: inline }, null, 2);
+  return { json, omittedFileBytes: inline ? 0 : fileBytes };
+}
+
+async function writeBackupData(data: LocalBackupData): Promise<BackupRestoreResult> {
+  const db = await openDB();
+  const tx = db.transaction(['kv', 'groups', 'rooms', 'messages', 'files'], 'readwrite');
+  if (data.profile) tx.objectStore('kv').put(data.profile, 'profile');
+  if (data.settings) tx.objectStore('kv').put(data.settings, 'settings');
+  for (const group of data.groups || []) tx.objectStore('groups').put(group);
+  for (const room of data.rooms || []) tx.objectStore('rooms').put(room);
+  for (const message of data.messages || []) tx.objectStore('messages').put(message);
+  let files = 0;
+  for (const file of data.files || []) {
+    // Метаданные без содержимого не должны затирать живой файл в кэше.
+    if (!file.blob) continue;
+    const { size: _size, ...record } = file;
+    tx.objectStore('files').put(record);
+    files += 1;
+  }
+  await txDone(tx);
+  return {
+    groups: data.groups?.length || 0,
+    rooms: data.rooms?.length || 0,
+    messages: data.messages?.length || 0,
+    files,
+  };
+}
+
+export async function exportLocalBackup(): Promise<BackupExport> {
+  return serializeBackup(await collectBackup(true));
+}
+
+export interface SnapshotMeta {
+  id: string;
+  createdAt: number;
+  reason: 'auto' | 'manual';
+  bytes: number;
+  messages: number;
+  rooms: number;
+  groups: number;
+  files: number;
+  filesOmitted: number;
+}
+
+function estimateBackupBytes(data: LocalBackupData): number {
+  return JSON.stringify({
+    ...data,
+    files: data.files.map(({ blob: _blob, ...rest }) => rest),
+  }).length;
+}
+
+export async function createSnapshot(reason: 'auto' | 'manual'): Promise<SnapshotMeta> {
+  const data = await collectBackup(true);
+  const fileBytes = data.files.reduce((sum, file) => sum + file.size, 0);
+  const includeBlobs = fileBytes <= MAX_INLINE_FILE_BYTES;
+  const stored: LocalBackupData = includeBlobs
+    ? data
+    : { ...data, files: data.files.map(({ blob: _blob, ...rest }) => rest) };
+  const meta: SnapshotMeta = {
+    id: generateShortId('bk', 8),
+    createdAt: Date.now(),
+    reason,
+    bytes: estimateBackupBytes(stored) + (includeBlobs ? fileBytes : 0),
+    messages: data.messages.length,
+    rooms: data.rooms.length,
+    groups: data.groups.length,
+    files: data.files.length,
+    filesOmitted: includeBlobs ? 0 : fileBytes,
+  };
+
+  const db = await openDB();
+  const tx = db.transaction(['backups', 'backupData'], 'readwrite');
+  tx.objectStore('backups').put(meta);
+  tx.objectStore('backupData').put({ id: meta.id, data: stored });
+  await txDone(tx);
+  return meta;
+}
+
+export async function listSnapshots(): Promise<SnapshotMeta[]> {
+  const db = await openDB();
+  const tx = db.transaction('backups', 'readonly');
+  const all = (await reqToPromise(
+    tx.objectStore('backups').getAll()
+  )) as SnapshotMeta[];
+  return all.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function readSnapshot(id: string): Promise<LocalBackupData> {
+  const db = await openDB();
+  const tx = db.transaction('backupData', 'readonly');
+  const entry = (await reqToPromise(tx.objectStore('backupData').get(id))) as
+    | { data: LocalBackupData }
+    | undefined;
+  if (!entry) throw new Error('Копия не найдена в локальной памяти.');
+  return entry.data;
+}
+
+export async function snapshotToJson(id: string): Promise<BackupExport> {
+  return serializeBackup(await readSnapshot(id));
+}
+
+export async function restoreSnapshot(id: string): Promise<BackupRestoreResult> {
+  return writeBackupData(await readSnapshot(id));
+}
+
+export async function deleteSnapshot(id: string): Promise<void> {
+  const db = await openDB();
+  const tx = db.transaction(['backups', 'backupData'], 'readwrite');
+  tx.objectStore('backups').delete(id);
+  tx.objectStore('backupData').delete(id);
+  await txDone(tx);
+}
+
+// Keep the newest `keep` copies and drop the rest.
+export async function pruneSnapshots(keep: number): Promise<number> {
+  const list = await listSnapshots();
+  const limit = Math.max(1, Math.min(50, Math.round(keep) || 1));
+  const stale = list.slice(limit);
+  for (const item of stale) await deleteSnapshot(item.id);
+  return stale.length;
+}
+
+export async function importLocalBackup(jsonText: string): Promise<BackupRestoreResult> {
+  const parsed = JSON.parse(jsonText) as Partial<LocalBackupData> & {
+    files?: Array<Partial<BackupFileRecord> & { dataBase64?: string }>;
   };
   if (parsed.format !== 'volna-local-backup-v1') {
     throw new Error('Неверный формат резервной копии Gamers Speak.');
   }
-  const db = await openDB();
-  const tx = db.transaction(['kv', 'groups', 'rooms', 'messages'], 'readwrite');
-  if (parsed.profile) tx.objectStore('kv').put(parsed.profile, 'profile');
-  if (parsed.settings) tx.objectStore('kv').put(parsed.settings, 'settings');
-  for (const g of parsed.groups || []) tx.objectStore('groups').put(g);
-  for (const r of parsed.rooms || []) tx.objectStore('rooms').put(r);
-  for (const m of parsed.messages || []) tx.objectStore('messages').put(m);
-  await txDone(tx);
-  return {
-    groups: parsed.groups?.length || 0,
-    rooms: parsed.rooms?.length || 0,
-    messages: parsed.messages?.length || 0,
-  };
+  const rawFiles = (parsed.files || []) as Array<
+    Partial<BackupFileRecord> & { dataBase64?: string }
+  >;
+  const files: BackupFileRecord[] = rawFiles.map((raw) => {
+    const record: BackupFileRecord = {
+      fileId: String(raw.fileId || generateShortId('file', 6)),
+      roomId: String(raw.roomId || ''),
+      cid: String(raw.cid || ''),
+      name: String(raw.name || 'file'),
+      mimeType: String(raw.mimeType || 'application/octet-stream'),
+      savedAt: Number(raw.savedAt) || Date.now(),
+      size: Number(raw.size) || 0,
+    };
+    if (raw.dataBase64) record.blob = base64ToBlob(raw.dataBase64, record.mimeType);
+    return record;
+  });
+  return writeBackupData({
+    format: 'volna-local-backup-v1',
+    exportedAt: Date.now(),
+    profile: parsed.profile,
+    settings: parsed.settings,
+    groups: parsed.groups || [],
+    rooms: parsed.rooms || [],
+    messages: parsed.messages || [],
+    files,
+  });
 }
 
 export async function wipeAllLocalData(): Promise<void> {

@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Clock,
   Cpu,
   Database,
   Download,
   Globe,
   HardDrive,
   Headphones,
+  History,
   Loader2,
   Mic,
   Palette,
   Radio,
   RefreshCw,
+  RotateCcw,
+  Save,
   Server,
   Shield,
   Trash2,
@@ -35,11 +39,24 @@ import {
   listAudioDevices,
 } from '../lib/audio';
 import {
+  createSnapshot,
+  deleteSnapshot,
   exportLocalBackup,
   getStorageStats,
   importLocalBackup,
+  listSnapshots,
+  pruneSnapshots,
+  restoreSnapshot,
+  snapshotToJson,
   wipeAllLocalData,
 } from '../lib/db';
+import type { SnapshotMeta } from '../lib/db';
+import {
+  describeInterval,
+  formatSnapshotStamp,
+  saveJsonFile,
+  snapshotFileName,
+} from '../lib/backup';
 import { generateIdentityKeyPair } from '../lib/crypto';
 import { countIceServerKinds, probeIceServers } from '../lib/ice';
 import { normalizeSfuUrl, probeSfuServer } from '../lib/sfu';
@@ -106,7 +123,12 @@ export function SettingsModal({
     quotaBytes: number;
     messageCount: number;
     fileCount: number;
+    backupCount: number;
+    backupBytes: number;
   } | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [iceText, setIceText] = useState(() => settings.iceServers.join('\n'));
   const [iceProbe, setIceProbe] = useState<{
@@ -205,6 +227,12 @@ export function SettingsModal({
   }, []);
 
   useEffect(() => {
+    if (tab !== 'storage') return;
+    void refreshSnapshots();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -268,18 +296,88 @@ export function SettingsModal({
     });
   };
 
+  const refreshSnapshots = async () => {
+    const [list, stats] = await Promise.all([listSnapshots(), getStorageStats()]);
+    setSnapshots(list);
+    setStorageStats(stats);
+  };
+
   const handleExportBackup = async () => {
-    const json = await exportLocalBackup();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `gamers-speak-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatusMsg('Резервная копия скачана.');
+    try {
+      const { json, omittedFileBytes } = await exportLocalBackup();
+      const res = await saveJsonFile(snapshotFileName(Date.now()), json);
+      setStatusMsg(
+        res === 'cancelled'
+          ? 'Сохранение отменено.'
+          : `Резервная копия сохранена в файл${omittedFileBytes ? ` (файлы кэша ${formatBytes(omittedFileBytes)} не включены — слишком большой объём)` : ''}.`
+      );
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error ? `Не удалось сохранить файл: ${err.message}` : 'Не удалось сохранить файл.'
+      );
+    }
+  };
+
+  const handleCreateSnapshot = async () => {
+    setSnapshotBusy(true);
+    try {
+      const meta = await createSnapshot('manual');
+      const removed = await pruneSnapshots(draftSettings.backup.keep);
+      await onSaveSettings({
+        ...settings,
+        backup: { ...settings.backup, lastSavedAt: meta.createdAt },
+      });
+      await refreshSnapshots();
+      setStatusMsg(
+        `Копия сохранена: ${meta.messages} сообщений, ${formatBytes(meta.bytes)}${
+          removed ? `, удалено старых: ${removed}` : ''
+        }.`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Не удалось создать копию.');
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  const handleDownloadSnapshot = async (meta: SnapshotMeta) => {
+    try {
+      const { json, omittedFileBytes } = await snapshotToJson(meta.id);
+      const res = await saveJsonFile(snapshotFileName(meta.createdAt), json);
+      setStatusMsg(
+        res === 'cancelled'
+          ? 'Сохранение отменено.'
+          : `Копия сохранена в файл${omittedFileBytes ? ` (без файлов кэша: ${formatBytes(omittedFileBytes)})` : ''}.`
+      );
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error ? `Не удалось сохранить файл: ${err.message}` : 'Не удалось сохранить файл.'
+      );
+    }
+  };
+
+  const handleRestoreSnapshot = async (meta: SnapshotMeta) => {
+    setSnapshotBusy(true);
+    try {
+      const res = await restoreSnapshot(meta.id);
+      setConfirmRestoreId(null);
+      setStatusMsg(
+        `Восстановлено из копии: ${res.groups} групп, ${res.rooms} комнат, ${res.messages} сообщений, ${res.files} файлов.`
+      );
+      await onDataWipedOrRestored();
+      await refreshSnapshots();
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Ошибка восстановления.');
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  const handleDeleteSnapshot = async (meta: SnapshotMeta) => {
+    await deleteSnapshot(meta.id);
+    setConfirmRestoreId(null);
+    await refreshSnapshots();
+    setStatusMsg('Копия удалена из памяти.');
   };
 
   const handleImportBackup = async (file: File) => {
@@ -287,7 +385,7 @@ export function SettingsModal({
       const text = await file.text();
       const res = await importLocalBackup(text);
       setStatusMsg(
-        `Восстановлено: ${res.groups} групп, ${res.rooms} комнат, ${res.messages} сообщений.`
+        `Восстановлено: ${res.groups} групп, ${res.rooms} комнат, ${res.messages} сообщений, ${res.files} файлов.`
       );
       await onDataWipedOrRestored();
       const stats = await getStorageStats();
@@ -1226,6 +1324,12 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                     { label: 'Занято в браузере', value: storageStats ? formatBytes(storageStats.usageBytes) : '—' },
                     { label: 'Сообщений (E2EE)', value: storageStats ? storageStats.messageCount : '—' },
                     { label: 'Файлов в кэше', value: storageStats ? storageStats.fileCount : '—' },
+                    {
+                      label: 'Копий в памяти',
+                      value: storageStats
+                        ? `${storageStats.backupCount} · ${formatBytes(storageStats.backupBytes)}`
+                        : '—',
+                    },
                   ].map((row) => (
                     <div key={row.label} className="flex items-center justify-between gap-3 py-2.5">
                       <span className="min-w-0 text-xs text-[#8B95A5]">{row.label}</span>
@@ -1258,6 +1362,196 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                   />
                 </label>
 
+                <section className="rounded-xl border border-white/[0.07] bg-[#151A22] p-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E8EDF4]">
+                        <History className="h-3.5 w-3.5 text-[#3B82F6]" />
+                        <span>Автосохранение данных</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[#8B95A5]">
+                        Копия профиля, ключей, настроек, групп, комнат, сообщений и файлов кэша
+                        остаётся на этом устройстве — без облака и сервера. Интервал выбираете
+                        сами: часы, дни или недели.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.backup.autoEnabled}
+                      onChange={(e) =>
+                        setDraftSettings((prev) => ({
+                          ...prev,
+                          backup: { ...prev.backup, autoEnabled: e.target.checked },
+                        }))
+                      }
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#3B82F6]"
+                    />
+                  </div>
+
+                  <div
+                    className={`mt-3 grid gap-2 sm:grid-cols-2 ${
+                      draftSettings.backup.autoEnabled ? '' : 'pointer-events-none opacity-40'
+                    }`}
+                  >
+                    <label className="rounded-lg border border-white/[0.07] bg-[#0F1319] px-2.5 py-2">
+                      <span className="block text-[10px] uppercase tracking-wide text-[#6E798B]">
+                        Сохранять каждые
+                      </span>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          value={draftSettings.backup.interval}
+                          onChange={(e) =>
+                            setDraftSettings((prev) => ({
+                              ...prev,
+                              backup: { ...prev.backup, interval: Number(e.target.value) },
+                            }))
+                          }
+                          className="w-14 rounded-md border border-white/[0.08] bg-[#151A22] px-2 py-1 text-xs text-[#E8EDF4] tabular-nums outline-none focus:border-[#3B82F6]/60"
+                        />
+                        <select
+                          value={draftSettings.backup.unit}
+                          onChange={(e) =>
+                            setDraftSettings((prev) => ({
+                              ...prev,
+                              backup: {
+                                ...prev.backup,
+                                unit: e.target.value as AppSettings['backup']['unit'],
+                              },
+                            }))
+                          }
+                          className="flex-1 rounded-md border border-white/[0.08] bg-[#151A22] px-2 py-1 text-xs text-[#E8EDF4] outline-none focus:border-[#3B82F6]/60"
+                        >
+                          <option value="hours">час(ов)</option>
+                          <option value="days">день/дней</option>
+                          <option value="weeks">недель</option>
+                        </select>
+                      </div>
+                    </label>
+
+                    <label className="rounded-lg border border-white/[0.07] bg-[#0F1319] px-2.5 py-2">
+                      <span className="block text-[10px] uppercase tracking-wide text-[#6E798B]">
+                        Хранить копий
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={draftSettings.backup.keep}
+                        onChange={(e) =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            backup: { ...prev.backup, keep: Number(e.target.value) },
+                          }))
+                        }
+                        className="mt-1 w-full rounded-md border border-white/[0.08] bg-[#151A22] px-2 py-1 text-xs text-[#E8EDF4] tabular-nums outline-none focus:border-[#3B82F6]/60"
+                      />
+                    </label>
+                  </div>
+
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[#8B95A5]">
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {draftSettings.backup.autoEnabled
+                        ? `Копия ${describeInterval(draftSettings.backup)} · храним ${Math.max(
+                            1,
+                            Math.min(50, draftSettings.backup.keep || 1)
+                          )} шт.`
+                        : 'Автосохранение выключено'}
+                      {settings.backup.lastSavedAt
+                        ? ` · последняя ${formatSnapshotStamp(settings.backup.lastSavedAt)}`
+                        : ''}
+                    </span>
+                  </p>
+
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateSnapshot()}
+                      disabled={snapshotBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#3B82F6]/40 bg-[#3B82F6]/15 px-3 py-1.5 text-xs font-medium text-[#93C5FD] hover:bg-[#3B82F6]/25 disabled:opacity-50 transition-colors"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>Сохранить копию сейчас</span>
+                    </button>
+                  </div>
+                </section>
+
+                {snapshots.length > 0 && (
+                  <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#151A22]">
+                    <div className="flex items-center justify-between px-3.5 py-2 text-[10px] uppercase tracking-wide text-[#6E798B]">
+                      <span>Копии в локальной памяти</span>
+                      <span className="tabular-nums">{snapshots.length}</span>
+                    </div>
+                    <ul className="divide-y divide-white/[0.06]">
+                      {snapshots.map((snap) => (
+                        <li key={snap.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-[#E8EDF4]">
+                              {formatSnapshotStamp(snap.createdAt)}
+                            </div>
+                            <div className="text-[11px] text-[#8B95A5]">
+                              {snap.messages} сообщ. · {snap.files} файл.
+                              {snap.filesOmitted ? ' (без содержимого)' : ''} · {formatBytes(snap.bytes)} ·{' '}
+                              {snap.reason === 'auto' ? 'авто' : 'вручную'}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {confirmRestoreId === snap.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRestoreSnapshot(snap)}
+                                  disabled={snapshotBusy}
+                                  className="rounded-md bg-[#3B82F6] px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                                >
+                                  Восстановить
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRestoreId(null)}
+                                  className="rounded-md bg-white/[0.08] px-2 py-1 text-[11px] text-[#E8EDF4]"
+                                >
+                                  Отмена
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  title="Скачать файлом"
+                                  onClick={() => void handleDownloadSnapshot(snap)}
+                                  className="rounded-md p-1.5 text-[#8B95A5] hover:bg-white/[0.06] hover:text-[#E8EDF4] transition-colors"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Восстановить из копии"
+                                  onClick={() => setConfirmRestoreId(snap.id)}
+                                  className="rounded-md p-1.5 text-[#8B95A5] hover:bg-white/[0.06] hover:text-[#E8EDF4] transition-colors"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Удалить копию"
+                                  onClick={() => void handleDeleteSnapshot(snap)}
+                                  className="rounded-md p-1.5 text-[#8B95A5] hover:bg-[#EF4444]/15 hover:text-[#FCA5A5] transition-colors"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1265,7 +1559,7 @@ ufw allow 40000:40100/udp && ufw allow 40000:40100/tcp && ufw allow 443/tcp`}</p
                     className="inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181E27] px-3.5 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#222A36] transition-colors"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>Экспортировать историю (JSON)</span>
+                    <span>Экспортировать все данные (JSON)</span>
                   </button>
                   <button
                     type="button"

@@ -43,13 +43,16 @@ import {
   encryptText,
   generateShortId,
 } from './lib/crypto';
+import { backupIntervalMs } from './lib/backup';
 import {
   clearRoomMessages,
+  createSnapshot,
   deleteRoom,
   ensureInitialWorkspace,
   getOrCreateProfile,
   loadMessagesForRoom,
   loadSettings,
+  pruneSnapshots,
   saveFileBlob,
   saveGroup,
   saveMessage,
@@ -949,6 +952,38 @@ export default function App() {
     void handleJoinByCode(invite.code, invite.code, invite.kind, invite);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  // Автосохранение истории в локальную память: интервал задан в часах/днях/неделях.
+  useEffect(() => {
+    if (!ready || !profile) return;
+    let cancelled = false;
+    let running = false;
+
+    const runBackup = async () => {
+      const config = settingsRef.current.backup;
+      if (!config?.autoEnabled || running) return;
+      if (config.lastSavedAt && Date.now() - config.lastSavedAt < backupIntervalMs(config)) return;
+      running = true;
+      try {
+        const meta = await createSnapshot('auto');
+        await pruneSnapshots(config.keep);
+        const next = { ...settingsRef.current, backup: { ...config, lastSavedAt: meta.createdAt } };
+        await saveSettings(next);
+        if (!cancelled) setSettings(next);
+      } catch {
+        // Квота или приватный режим — просто пробуем на следующем тике.
+      } finally {
+        running = false;
+      }
+    };
+
+    void runBackup();
+    const timer = window.setInterval(() => void runBackup(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [ready, profile]);
 
   // Hardware keyboards and desktop windows: Escape leaves the overlays.
   useEffect(() => {

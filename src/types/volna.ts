@@ -150,6 +150,16 @@ export interface SfuSettings {
   autoUseForVoice: boolean; // Prefer SFU for new voice rooms when configured
 }
 
+export type BackupUnit = 'hours' | 'days' | 'weeks';
+
+export interface BackupSettings {
+  autoEnabled: boolean;
+  interval: number; // Сколько единиц между копиями (1..999)
+  unit: BackupUnit; // Часы, дни или недели — выбирает пользователь
+  keep: number; // Сколько копий хранить в локальной памяти
+  lastSavedAt: number; // Метка последнего автосохранения, 0 — ещё не было
+}
+
 export interface UpdateSettings {
   autoCheck: boolean;
   githubToken: string; // Optional PAT for private-repo release checks; stored only on this device
@@ -165,6 +175,7 @@ export interface AppSettings {
   iceServers: string[];
   signalServerUrl: string; // Empty = same origin (web); native apps need an explicit wss:// address
   sfu: SfuSettings;
+  backup: BackupSettings;
   updates: UpdateSettings;
 }
 
@@ -281,6 +292,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     token: '',
     maxPeers: 0,
     autoUseForVoice: true,
+  },
+  backup: {
+    autoEnabled: true,
+    interval: 1,
+    unit: 'days',
+    keep: 7,
+    lastSavedAt: 0,
   },
   updates: {
     autoCheck: true,

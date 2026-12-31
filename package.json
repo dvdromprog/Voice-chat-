@@ -17,6 +17,8 @@
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-opener": "^2",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
