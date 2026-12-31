@@ -4,17 +4,19 @@ import {
   Globe,
   Hash,
   Headphones,
+  LayoutPanelLeft,
   HeadphoneOff,
   Lock,
   Menu,
-  MessageSquare,
   Mic,
   MicOff,
   Paperclip,
   PhoneOff,
+  Radio,
   Plus,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -64,7 +66,18 @@ import {
 } from './lib/ipfs';
 import { StreamLevelMonitor, createMicStream } from './lib/audio';
 import { VolnaP2PEngine } from './lib/p2p';
-import { parseInviteHash, clearInviteHash } from './lib/invite';
+import { MAX_MESH_PEERS, MAX_ROOM_PEERS } from './lib/limits';
+import { runAutoBackup } from './lib/backup';
+import {
+  buildInviteLink,
+  inviteRoutePath,
+  makeRoomCode,
+  parseInviteLocation,
+  shareInvite,
+} from './lib/invite';
+import { useViewport } from './lib/viewport';
+import { applyTheme, watchSystemTheme } from './lib/theme';
+import { brandLogo } from './lib/brand';
 import { MessageAttachment } from './components/MessageAttachment';
 import { VoiceStage } from './components/VoiceStage';
 import type { SettingsTab } from './components/SettingsModal';
@@ -113,7 +126,7 @@ export default function App() {
   const [inspectorTab, setInspectorTab] = useState<'p2p' | 'files' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | null>(null);
   const [createMode, setCreateMode] = useState<CreateModalMode | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [revealedCipherId, setRevealedCipherId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -144,12 +157,39 @@ export default function App() {
   settingsRef.current = settings;
   profileRef.current = profile;
 
+  const theme = settings.appearance.theme;
+  useEffect(() => {
+    applyTheme(theme);
+    return watchSystemTheme(theme, () => {});
+  }, [theme]);
+
   const showToast = useCallback((text: string) => {
     setToast(text);
     setTimeout(() => {
       setToast((prev) => (prev === text ? null : prev));
     }, 3200);
   }, []);
+
+  const viewport = useViewport();
+  // The drawer and the inspector sheet only exist below the desktop breakpoint.
+  useEffect(() => {
+    if (viewport.isDesktop) setNavOpen(false);
+  }, [viewport.isDesktop]);
+
+  const signalServerUrl = settings.signalServerUrl;
+
+  const handleShareInvite = useCallback(
+    async (room: Room) => {
+      const link = buildInviteLink(room.signalCode, room.kind, signalServerUrl);
+      const result = await shareInvite(link, room.signalCode, room.name);
+      if (result === 'copied') {
+        showToast(link ? 'Ссылка-приглашение скопирована' : 'Код приглашения скопирован');
+      } else if (result === 'failed') {
+        showToast('Не удалось открыть «Поделиться»');
+      }
+    },
+    [signalServerUrl, showToast]
+  );
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || null,
@@ -284,7 +324,68 @@ export default function App() {
         setSignalingState(st);
       },
       onSyncRequested: (_signalCode, _fromPeerId) => {
-        // Lightweight presence sync only; history remains strictly local on each computer
+        // Lightweight presence sync only; history stays on each participant's disk
+      },
+      onHistoryRequested: (signalCode, fromPeerId) => {
+        const targetRoom = roomsRef.current.find((r) => r.signalCode === signalCode);
+        if (!targetRoom) return;
+        void loadMessagesForRoom(targetRoom.id, 200).then((stored) => {
+          engineRef.current?.sendHistory(
+            signalCode,
+            fromPeerId,
+            stored.map((m) => ({
+              kind: 'msg' as const,
+              id: m.id,
+              roomSignalCode: signalCode,
+              roomId: m.roomId,
+              senderId: m.senderId,
+              senderName: m.senderName,
+              senderColor: m.senderColor,
+              senderFingerprint: m.senderFingerprint ?? '',
+              timestamp: m.timestamp,
+              encrypted: m.encrypted,
+              file: m.file,
+              system: m.system,
+            }))
+          );
+        });
+      },
+      onHistoryReceived: (signalCode, incoming) => {
+        const targetRoom = roomsRef.current.find((r) => r.signalCode === signalCode);
+        if (!targetRoom) return;
+        void (async () => {
+          for (const packet of incoming) {
+            const record: StoredMessageRecord = {
+              id: packet.id,
+              roomId: targetRoom.id,
+              senderId: packet.senderId,
+              senderName: packet.senderName,
+              senderColor: packet.senderColor,
+              senderFingerprint: packet.senderFingerprint,
+              timestamp: packet.timestamp,
+              encrypted: packet.encrypted,
+              file: packet.file,
+              system: packet.system,
+            };
+            await saveMessage(record);
+            if (activeRoomRef.current?.id !== targetRoom.id) continue;
+            const decoded = await decryptRecord(record, targetRoom);
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === decoded.id)) return prev;
+              return [...prev, decoded].sort((a, b) => a.timestamp - b.timestamp);
+            });
+          }
+        })();
+      },
+      onHostDiscovered: (signalCode, hostPeerId) => {
+        const targetRoom = roomsRef.current.find((r) => r.signalCode === signalCode);
+        if (!targetRoom || (targetRoom.hostMode && targetRoom.hostPeerId === hostPeerId)) return;
+        const updated: Room = { ...targetRoom, hostMode: true, hostPeerId };
+        void saveRoom(updated);
+        setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      },
+      onRoomCapacity: (_signalCode, peers, capacity) => {
+        showToast(`Комната заполнена: ${peers}/${capacity} участников.`);
       },
     });
 
@@ -306,6 +407,35 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.syncRoomSubscriptions(rooms);
   }, [rooms]);
+
+  // Automatic snapshots into the file the user granted once in settings
+  useEffect(() => {
+    if (!ready || !settings.backup.autoEnabled) return;
+    const minutes = Math.max(5, settings.backup.intervalMinutes || 60);
+    const intervalMs = minutes * 60_000;
+    let cancelled = false;
+
+    const snapshot = async () => {
+      const fileName = await runAutoBackup();
+      if (cancelled || !fileName) return;
+      setSettings((prev) => {
+        const next: AppSettings = {
+          ...prev,
+          backup: { ...prev.backup, fileName, lastSavedAt: Date.now() },
+        };
+        void saveSettings(next);
+        return next;
+      });
+    };
+
+    const staleBy = Date.now() - (settings.backup.lastSavedAt || 0);
+    if (staleBy >= intervalMs) void snapshot();
+    const timer = window.setInterval(() => void snapshot(), intervalMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [ready, settings.backup.autoEnabled, settings.backup.intervalMinutes]);
 
   // Load & decrypt messages when switching rooms
   useEffect(() => {
@@ -656,7 +786,7 @@ export default function App() {
     };
     await saveGroup(group);
 
-    const signalCode = `${group.inviteCode}-main`;
+    const signalCode = makeRoomCode();
     const keys = await deriveRoomKeyFromSignalCode(signalCode);
     const room: Room = {
       id: generateShortId('room', 8),
@@ -682,7 +812,7 @@ export default function App() {
 
   const handleCreateRoom = async (name: string, kind: RoomKind, topic: string, hostMode = false) => {
     if (!activeGroup) return;
-    const signalCode = `${activeGroup.inviteCode}-${generateShortId('', 5)}`;
+    const signalCode = makeRoomCode();
     const keys = await deriveRoomKeyFromSignalCode(signalCode);
     const room: Room = {
       id: generateShortId('room', 8),
@@ -696,7 +826,7 @@ export default function App() {
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
       unreadCount: 0,
-      hostMode: hostMode && kind === 'voice' ? true : undefined,
+      hostMode: hostMode ? true : undefined,
     };
     await saveRoom(room);
     if (room.hostMode) {
@@ -708,7 +838,7 @@ export default function App() {
   };
 
   const handleCreateDm = async (name: string, customSignalCode?: string) => {
-    const signalCode = customSignalCode || generateShortId('dm', 8);
+    const signalCode = customSignalCode || makeRoomCode();
     const keys = await deriveRoomKeyFromSignalCode(signalCode);
     const room: Room = {
       id: generateShortId('dm', 8),
@@ -766,15 +896,27 @@ export default function App() {
     showToast(`Подключена P2P-комната: ${signalCode}`);
   };
 
-  // Auto-join from an invite link (#join=CODE&kind=voice)
+  // Auto-join from an invite link (/j/CODE, /v/CODE or legacy #join=CODE)
   useEffect(() => {
     if (!ready) return;
-    const invite = parseInviteHash();
+    const invite = parseInviteLocation();
     if (!invite) return;
-    clearInviteHash();
     void handleJoinByCode(invite.code, invite.code, invite.kind);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  // Mirror the open room into the address bar: the URL stays a shareable invite
+  // and a reload returns to the same room instead of the default one.
+  useEffect(() => {
+    if (!ready || !activeRoom) return;
+    const route = inviteRoutePath(activeRoom.signalCode, activeRoom.kind);
+    if (window.location.hash === route.slice(1)) return;
+    try {
+      history.replaceState(null, '', route);
+    } catch {
+      // file:// or sandboxed contexts may forbid history updates
+    }
+  }, [ready, activeRoom]);
 
   const handleDeleteCurrentRoom = async () => {
     if (!activeRoom) return;
@@ -865,7 +1007,7 @@ export default function App() {
 
   if (!ready || !profile) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#0E1116] text-sm text-[#8B95A5]">
+      <div className="app-shell flex w-screen items-center justify-center bg-canvas px-6 text-center text-sm text-ink-muted">
         Загрузка локального хранилища и ключей шифрования…
       </div>
     );
@@ -873,7 +1015,7 @@ export default function App() {
 
   return (
     <div
-      className="app-shell flex w-screen overflow-hidden bg-[#0E1116] text-[#E8EDF4]"
+      className="app-shell flex w-screen overflow-hidden bg-canvas text-ink"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -892,21 +1034,21 @@ export default function App() {
       }}
     >
       {/* Mobile backdrop */}
-      {mobileMenuOpen && (
+      {navOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-scrim md:hidden"
+          onClick={() => setNavOpen(false)}
         />
       )}
 
       {/* Left Rail + Sidebar */}
       <div
-        className={`fixed inset-y-0 left-0 z-40 flex h-full transition-transform duration-200 md:static md:translate-x-0 ${
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`safe-top fixed inset-y-0 left-0 z-40 flex h-full max-w-[88vw] transition-transform duration-200 md:static md:max-w-none md:translate-x-0 ${
+          navOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
         {/* Column 1: Group Rail */}
-        <nav className="flex h-full w-[60px] shrink-0 flex-col items-center border-r border-white/[0.06] bg-[#080A0E] py-3 gap-2.5">
+        <nav className="gs-glass flex h-full w-[60px] shrink-0 flex-col items-center border-r border-line bg-rail py-3 gap-2.5">
           {/* GS Brand Mark */}
           <button
             type="button"
@@ -914,38 +1056,22 @@ export default function App() {
               setSidebarView('rooms');
               if (groups[0]) setActiveGroupId(groups[0].id);
             }}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#151B24] text-[#3B82F6] hover:bg-[#1C2430] transition-colors"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-elevated text-accent hover:bg-elevated-strong transition-colors"
             title="Gamers Speak — приватный P2P-голос и чат"
           >
             <img
-              src={import.meta.env.BASE_URL + 'logo.svg'}
+              src={import.meta.env.BASE_URL + brandLogo.dark}
               alt="GS"
-              className="h-7 w-7"
+              className="gs-logo-on-dark h-7 w-7"
+            />
+            <img
+              src={import.meta.env.BASE_URL + brandLogo.light}
+              alt="GS"
+              className="gs-logo-on-light h-7 w-7"
             />
           </button>
 
-          <div className="h-px w-7 bg-white/[0.08]" />
-
-          {/* Direct P2P Chats shortcut */}
-          <button
-            type="button"
-            onClick={() => {
-              setSidebarView('dms');
-              if (dmRooms.length > 0 && activeRoom?.kind !== 'dm') {
-                setActiveRoomId(dmRooms[0].id);
-              }
-            }}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
-              sidebarView === 'dms'
-                ? 'bg-[#3B82F6] text-white'
-                : 'bg-[#151A22] text-[#8B95A5] hover:bg-[#1E2530] hover:text-white'
-            }`}
-            title="Личные P2P-чаты"
-          >
-            <MessageSquare className="h-4 w-4" />
-          </button>
-
-          <div className="h-px w-7 bg-white/[0.08]" />
+          <div className="h-px w-7 bg-elevated-strong" />
 
           {/* Groups */}
           <div className="volna-scroll flex flex-1 flex-col items-center gap-2 overflow-y-auto px-1">
@@ -961,8 +1087,8 @@ export default function App() {
                     const first = rooms.find((r) => r.groupId === g.id);
                     if (first) setActiveRoomId(first.id);
                   }}
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center text-xs font-bold text-white transition-all ${
-                    active ? 'rounded-xl ring-2 ring-white/80' : 'rounded-2xl opacity-75 hover:opacity-100 hover:rounded-xl'
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center text-xs font-bold text-ink-strong transition-all ${
+                    active ? 'rounded-xl ring-2 ring-ink-strong/80' : 'rounded-2xl opacity-75 hover:opacity-100 hover:rounded-xl'
                   }`}
                   style={{ backgroundColor: g.color }}
                   title={g.name}
@@ -971,21 +1097,12 @@ export default function App() {
                 </button>
               );
             })}
-
-            <button
-              type="button"
-              onClick={() => setCreateMode('group')}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-dashed border-white/[0.18] text-[#8B95A5] hover:border-[#3B82F6] hover:text-white hover:rounded-xl transition-colors"
-              title="Создать группу или войти по коду"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
           </div>
 
           <button
             type="button"
             onClick={() => setSettingsOpen('audio')}
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#8B95A5] hover:bg-white/[0.06] hover:text-white transition-colors"
+            className="hidden h-10 w-10 items-center justify-center rounded-xl text-ink-muted hover:bg-elevated hover:text-ink-strong transition-colors md:flex"
             title="Настройки"
           >
             <Settings className="h-4 w-4" />
@@ -993,32 +1110,42 @@ export default function App() {
         </nav>
 
         {/* Column 2: Rooms / Private P2P Chats */}
-        <aside className="flex h-full w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#11151B]">
+        <aside className="gs-glass flex h-full w-[min(68vw,15rem)] shrink-0 flex-col border-r border-line bg-sidebar md:w-60">
           {/* Header */}
-          <div className="flex h-[52px] items-center justify-between border-b border-white/[0.06] px-3.5">
-            <h1 className="truncate text-sm font-semibold text-[#E8EDF4]">
+          <div className="flex h-[52px] items-center justify-between border-b border-line px-3.5">
+            <h1 className="truncate text-sm font-semibold text-ink">
               {sidebarView === 'dms' ? 'Личные P2P' : activeGroup?.name || 'Gamers Speak'}
             </h1>
-            <button
-              type="button"
-              onClick={() => setCreateMode(sidebarView === 'dms' ? 'dm' : 'room')}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8B95A5] hover:bg-white/[0.06] hover:text-white transition-colors"
-              title={sidebarView === 'dms' ? 'Новый личный P2P-чат' : 'Создать комнату'}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCreateMode(sidebarView === 'dms' ? 'dm' : 'room')}
+                className="tap-target flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-elevated hover:text-ink-strong transition-colors"
+                title={sidebarView === 'dms' ? 'Новый личный P2P-чат' : 'Создать комнату'}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setNavOpen(false)}
+                className="tap-target flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-elevated hover:text-ink-strong transition-colors md:hidden"
+                title="Закрыть меню"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Segmented switcher */}
           <div className="px-2.5 pt-2.5 pb-1">
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0B0E13] p-0.5">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-rail p-0.5">
               <button
                 type="button"
                 onClick={() => setSidebarView('rooms')}
                 className={`rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   sidebarView === 'rooms'
-                    ? 'bg-[#1C232E] text-[#E8EDF4]'
-                    : 'text-[#8B95A5] hover:text-white'
+                    ? 'bg-surface-hover text-ink'
+                    : 'text-ink-muted hover:text-ink-strong'
                 }`}
               >
                 Комнаты
@@ -1028,8 +1155,8 @@ export default function App() {
                 onClick={() => setSidebarView('dms')}
                 className={`rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   sidebarView === 'dms'
-                    ? 'bg-[#1C232E] text-[#E8EDF4]'
-                    : 'text-[#8B95A5] hover:text-white'
+                    ? 'bg-surface-hover text-ink'
+                    : 'text-ink-muted hover:text-ink-strong'
                 }`}
               >
                 Чаты P2P
@@ -1052,23 +1179,23 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setActiveRoomId(r.id);
-                          setMobileMenuOpen(false);
+                          setNavOpen(false);
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
                           active
-                            ? 'bg-[#1C232F] text-[#E8EDF4] font-medium'
-                            : 'text-[#8B95A5] hover:bg-white/[0.04] hover:text-[#D5DCE6]'
+                            ? 'bg-surface-hover text-ink font-medium'
+                            : 'text-ink-muted hover:bg-elevated hover:text-ink'
                         }`}
                       >
                         <Hash className="h-4 w-4 shrink-0 opacity-70" />
                         <span className="truncate flex-1">{r.name}</span>
                         {r.unreadCount > 0 && (
-                          <span className="font-mono text-[11px] font-semibold text-[#3B82F6] tabular-nums">
+                          <span className="font-mono text-[11px] font-semibold text-accent tabular-nums">
                             {r.unreadCount}
                           </span>
                         )}
                         {peerCount > 0 && r.unreadCount === 0 && (
-                          <span className="font-mono text-[11px] text-[#22C55E] tabular-nums">
+                          <span className="font-mono text-[11px] text-live tabular-nums">
                             +{peerCount}
                           </span>
                         )}
@@ -1077,7 +1204,7 @@ export default function App() {
                   })}
 
                 {groupRooms.some((r) => r.kind === 'voice') && (
-                  <div className="px-2.5 pt-4 pb-1 text-[11px] font-medium text-[#697383]">
+                  <div className="px-2.5 pt-4 pb-1 text-[11px] font-medium text-ink-subtle">
                     Голосовые комнаты
                   </div>
                 )}
@@ -1096,22 +1223,22 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setActiveRoomId(r.id);
-                          setMobileMenuOpen(false);
+                          setNavOpen(false);
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
                           active
-                            ? 'bg-[#1C232F] text-[#E8EDF4] font-medium'
-                            : 'text-[#8B95A5] hover:bg-white/[0.04] hover:text-[#D5DCE6]'
+                            ? 'bg-surface-hover text-ink font-medium'
+                            : 'text-ink-muted hover:bg-elevated hover:text-ink'
                         }`}
                       >
                         <Volume2
                           className={`h-4 w-4 shrink-0 ${
-                            isHere ? 'text-[#22C55E]' : 'opacity-70'
+                            isHere ? 'text-live' : 'opacity-70'
                           }`}
                         />
                         <span className="truncate flex-1">{r.name}</span>
                         {(isHere || peerCount > 0) && (
-                          <span className="font-mono text-[11px] text-[#22C55E] tabular-nums">
+                          <span className="font-mono text-[11px] text-live tabular-nums">
                             {peerCount + (isHere ? 1 : 0)}
                           </span>
                         )}
@@ -1123,22 +1250,22 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCreateMode('join')}
-                    className="flex w-full items-center gap-2 rounded-lg border border-dashed border-white/[0.1] px-2.5 py-2 text-xs text-[#8B95A5] hover:border-[#3B82F6]/60 hover:text-[#E8EDF4] transition-colors"
+                    className="flex w-full items-center gap-2 rounded-lg border border-dashed border-white/[0.1] px-2.5 py-2 text-xs text-ink-muted hover:border-accent/60 hover:text-ink transition-colors"
                   >
                     <UserPlus className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Войти по коду P2P</span>
+                    <span className="truncate">Войти по ссылке</span>
                   </button>
                 </div>
               </>
             ) : (
               <>
                 {dmRooms.length === 0 ? (
-                  <div className="px-2.5 py-6 text-center text-xs text-[#7D8796]">
+                  <div className="px-2.5 py-6 text-center text-xs text-ink-muted">
                     <p>Личных P2P-чатов пока нет.</p>
                     <button
                       type="button"
                       onClick={() => setCreateMode('dm')}
-                      className="mt-3 rounded-lg bg-[#1A212C] px-3 py-1.5 text-xs font-medium text-[#E8EDF4] hover:bg-[#232C3B] transition-colors"
+                      className="mt-3 rounded-lg bg-surface-hover px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-active transition-colors"
                     >
                       Создать P2P-чат
                     </button>
@@ -1155,23 +1282,23 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setActiveRoomId(r.id);
-                          setMobileMenuOpen(false);
+                          setNavOpen(false);
                         }}
                         className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                           active
-                            ? 'bg-[#1C232F] text-[#E8EDF4]'
-                            : 'text-[#8B95A5] hover:bg-white/[0.04] hover:text-[#D5DCE6]'
+                            ? 'bg-surface-hover text-ink'
+                            : 'text-ink-muted hover:bg-elevated hover:text-ink'
                         }`}
                       >
                         <div
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-ink-strong"
                           style={{ backgroundColor: r.peerColor || '#3B82F6' }}
                         >
                           {getInitials(r.name)}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-medium">{r.name}</div>
-                          <div className="text-[11px] text-[#6E798B]">
+                          <div className="text-[11px] text-ink-subtle">
                             {peerCount > 0 ? 'В сети · P2P' : 'Офлайн · E2EE'}
                           </div>
                         </div>
@@ -1185,99 +1312,61 @@ export default function App() {
 
           {/* Active Voice Bar */}
           {voiceRoom && (
-            <div className="border-t border-white/[0.07] bg-[#0E1612] px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveRoomId(voiceRoom.id)}
-                  className="min-w-0 text-left"
-                >
-                  <div className="text-xs font-semibold text-[#22C55E] truncate">
-                    Голос активен
-                  </div>
-                  <div className="text-[11px] text-[#8B95A5] truncate font-mono tabular-nums">
+            <div className="border-t border-line bg-live/10 px-3 py-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveRoomId(voiceRoom.id)}
+                className="flex w-full min-w-0 items-center gap-2 text-left"
+                title="Перейти в голосовую комнату"
+              >
+                <Radio className="h-3.5 w-3.5 shrink-0 text-live" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-live truncate">Голос активен</div>
+                  <div className="text-[11px] text-ink-muted truncate font-mono tabular-nums">
                     {voiceRoom.name}
                     {audioStats?.rttMs !== null && audioStats?.rttMs !== undefined
                       ? ` · ${audioStats.rttMs} мс`
                       : ''}
                   </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLeaveVoice}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#EF4444]/20 text-[#FCA5A5] hover:bg-[#EF4444] hover:text-white transition-colors"
-                  title="Отключиться от голоса"
-                >
-                  <PhoneOff className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                </div>
+              </button>
             </div>
           )}
 
           {/* Local User Profile Footer */}
-          <div className="flex items-center gap-2 border-t border-white/[0.06] bg-[#0B0E13] px-2.5 py-2.5">
+          <div className="flex items-center gap-2 border-t border-line bg-rail px-2.5 py-2.5">
             <button
               type="button"
               onClick={() => setSettingsOpen('profile')}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-white/[0.05] transition-colors"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-elevated transition-colors"
             >
               <div
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-ink-strong"
                 style={{ backgroundColor: profile.avatarColor }}
               >
                 {getInitials(profile.name)}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-semibold text-[#E8EDF4]">
+                <div className="truncate text-xs font-semibold text-ink">
                   {profile.name}
                 </div>
-                <div className="truncate font-mono text-[10px] text-[#6E798B]">
+                <div className="truncate font-mono text-[10px] text-ink-subtle">
                   {profile.fingerprint.slice(0, 9)}
                 </div>
               </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleMute}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                micMuted
-                  ? 'bg-[#EF4444]/20 text-[#FCA5A5]'
-                  : 'text-[#8B95A5] hover:bg-white/[0.06] hover:text-white'
-              }`}
-              title={micMuted ? 'Включить микрофон' : 'Выключить микрофон'}
-            >
-              {micMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleDeafen}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                deafened
-                  ? 'bg-[#EF4444]/20 text-[#FCA5A5]'
-                  : 'text-[#8B95A5] hover:bg-white/[0.06] hover:text-white'
-              }`}
-              title={deafened ? 'Включить звук' : 'Выключить звук'}
-            >
-              {deafened ? (
-                <HeadphoneOff className="h-4 w-4" />
-              ) : (
-                <Headphones className="h-4 w-4" />
-              )}
             </button>
           </div>
         </aside>
       </div>
 
       {/* Column 3: Main Workspace */}
-      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#0E1116]">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-canvas pb-14 md:pb-0">
         {/* Drop Overlay */}
         {dragActive && (
-          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-[#3B82F6] bg-[#0B0E13]/85 backdrop-blur-sm">
+          <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-rail/85 backdrop-blur-sm">
             <div className="text-center">
-              <Paperclip className="mx-auto h-8 w-8 text-[#3B82F6]" />
-              <div className="mt-2 text-sm font-semibold text-[#E8EDF4]">
+              <Paperclip className="mx-auto h-8 w-8 text-accent" />
+              <div className="mt-2 text-sm font-semibold text-ink">
                 Отпустите файл для отправки ({uploadMode === 'ipfs' ? 'IPFS' : 'P2P E2EE'})
               </div>
             </div>
@@ -1285,12 +1374,12 @@ export default function App() {
         )}
 
         {/* Top Bar (slim 52px) */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-4">
+        <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8B95A5] hover:bg-white/[0.06] md:hidden"
+              onClick={() => setNavOpen(true)}
+              className="tap-target -ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-elevated md:hidden"
               title="Меню"
             >
               <Menu className="h-4 w-4" />
@@ -1299,75 +1388,125 @@ export default function App() {
             {activeRoom ? (
               <>
                 {activeRoom.kind === 'voice' ? (
-                  <Volume2 className="h-4 w-4 shrink-0 text-[#22C55E]" />
+                  <Volume2 className="h-4 w-4 shrink-0 text-live" />
                 ) : activeRoom.kind === 'dm' ? (
-                  <Lock className="h-4 w-4 shrink-0 text-[#22C55E]" />
+                  <Lock className="h-4 w-4 shrink-0 text-live" />
                 ) : (
-                  <Hash className="h-4 w-4 shrink-0 text-[#8B95A5]" />
+                  <Hash className="h-4 w-4 shrink-0 text-ink-muted" />
                 )}
-                <span className="truncate text-sm font-semibold text-[#E8EDF4]">
+                <span className="truncate text-sm font-semibold text-ink">
                   {activeRoom.name}
                 </span>
-                <span className="hidden sm:inline text-xs text-[#6E798B] truncate">
-                  · AES-GCM 256 · {activeRoomPeers.length > 0 ? `P2P (${activeRoomPeers.length})` : 'Локально'}
+                <span className="hidden truncate text-xs text-ink-subtle lg:inline">
+                  · AES-GCM 256 ·{' '}
+                  {activeRoomPeers.length > 0
+                    ? `P2P (${activeRoomPeers.length}/${activeRoom.hostMode ? MAX_ROOM_PEERS : MAX_MESH_PEERS})`
+                    : activeRoom.hostMode
+                      ? 'Хост · ждём участников'
+                      : 'Локально'}
                 </span>
               </>
             ) : (
-              <span className="text-sm font-medium text-[#8B95A5]">Выберите комнату</span>
+              <span className="text-sm font-medium text-ink-muted">Выберите комнату</span>
             )}
           </div>
 
           {activeRoom && (
             <div className="flex items-center gap-1.5 shrink-0">
               {voiceRoomId === activeRoom.id ? (
-                <button
-                  type="button"
-                  onClick={handleLeaveVoice}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#EF4444]/15 px-3 py-1.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/25 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <PhoneOff className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Завершить</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    className={`tap-target flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      micMuted
+                        ? 'bg-danger/20 text-danger-soft hover:bg-danger/30'
+                        : 'text-ink-muted hover:bg-elevated hover:text-ink-strong'
+                    }`}
+                    title={micMuted ? 'Включить микрофон' : 'Выключить микрофон'}
+                    aria-pressed={micMuted}
+                  >
+                    {micMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleDeafen}
+                    className={`tap-target flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      deafened
+                        ? 'bg-danger/20 text-danger-soft hover:bg-danger/30'
+                        : 'text-ink-muted hover:bg-elevated hover:text-ink-strong'
+                    }`}
+                    title={deafened ? 'Включить звук' : 'Выключить звук'}
+                    aria-pressed={deafened}
+                  >
+                    {deafened ? (
+                      <HeadphoneOff className="h-4 w-4" />
+                    ) : (
+                      <Headphones className="h-4 w-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLeaveVoice}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-danger/15 px-2.5 py-1.5 text-xs font-medium text-danger-soft hover:bg-danger/25 transition-colors whitespace-nowrap shrink-0"
+                    title="Отключиться от голоса"
+                  >
+                    <PhoneOff className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Завершить</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
                   onClick={() => void handleJoinVoice(activeRoom)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#151A22] px-3 py-1.5 text-xs font-medium text-[#D5DCE6] hover:bg-[#1E2530] transition-colors whitespace-nowrap shrink-0"
-                  title="Начать голосовой вызов (Opus 48 кГц)"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover transition-colors whitespace-nowrap shrink-0"
+                  title="Войти в голосовую комнату (Opus 48 кГц)"
                 >
-                  <Headphones className="h-3.5 w-3.5 text-[#22C55E]" />
+                  <Headphones className="h-3.5 w-3.5 text-live" />
                   <span className="hidden sm:inline">Голос</span>
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() =>
-                  setInspectorTab((prev) => (prev === 'files' ? null : 'files'))
-                }
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  inspectorTab === 'files'
-                    ? 'bg-[#1F2735] text-white'
-                    : 'text-[#8B95A5] hover:bg-white/[0.06] hover:text-white'
-                }`}
-                title="Файлы и IPFS"
-              >
-                <FolderOpen className="h-4 w-4" />
-                <span className="hidden lg:inline">IPFS</span>
-              </button>
+              <div className="hidden items-center gap-1.5 md:flex">
+                <button
+                  type="button"
+                  onClick={() => setInspectorTab((prev) => (prev === 'files' ? null : 'files'))}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    inspectorTab === 'files'
+                      ? 'bg-surface-hover text-ink-strong'
+                      : 'text-ink-muted hover:bg-elevated hover:text-ink-strong'
+                  }`}
+                  title="Файлы и IPFS"
+                  aria-pressed={inspectorTab === 'files'}
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  <span className="hidden lg:inline">Файлы</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInspectorTab((prev) => (prev === 'p2p' ? null : 'p2p'))}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    inspectorTab === 'p2p'
+                      ? 'bg-surface-hover text-ink-strong'
+                      : 'text-ink-muted hover:bg-elevated hover:text-ink-strong'
+                  }`}
+                  title="P2P-соединение и защита"
+                  aria-pressed={inspectorTab === 'p2p'}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span className="hidden lg:inline">P2P</span>
+                </button>
+              </div>
 
               <button
                 type="button"
-                onClick={() => setInspectorTab((prev) => (prev === 'p2p' ? null : 'p2p'))}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  inspectorTab === 'p2p'
-                    ? 'bg-[#1F2735] text-white'
-                    : 'text-[#8B95A5] hover:bg-white/[0.06] hover:text-white'
-                }`}
-                title="P2P-соединение и защита"
+                onClick={() => void handleShareInvite(activeRoom)}
+                className="tap-target inline-flex items-center gap-1.5 rounded-lg bg-accent/15 px-2.5 py-1.5 text-xs font-medium text-accent-soft hover:bg-accent/25 transition-colors whitespace-nowrap shrink-0"
+                title="Поделиться ссылкой-приглашением"
               >
-                <ShieldCheck className="h-4 w-4" />
-                <span className="hidden lg:inline">P2P</span>
+                <Share2 className="h-4 w-4" />
+                <span className="hidden lg:inline">Пригласить</span>
               </button>
             </div>
           )}
@@ -1388,56 +1527,52 @@ export default function App() {
             audioSettings={settings.audio}
             audioStats={audioStats}
             errorMessage={voiceError}
-            onJoinVoice={() => void handleJoinVoice(activeRoom)}
-            onLeaveVoice={handleLeaveVoice}
-            onToggleMute={handleToggleMute}
-            onToggleDeafen={handleToggleDeafen}
             onPeerVolumeChange={(pid, vol) => engineRef.current?.setPeerVolume(pid, vol)}
             onOpenAudioSettings={() => setSettingsOpen('audio')}
           />
         )}
 
         {/* Messages area */}
-        <div className="volna-scroll min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 py-4">
+        <div className="volna-scroll min-h-0 flex-1 overflow-y-auto px-3 sm:px-6 py-4">
           {!activeRoom ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <p className="text-sm text-[#8B95A5]">Создайте группу, комнату или личный P2P-чат.</p>
+              <p className="text-sm text-ink-muted">Создайте группу, комнату или личный P2P-чат.</p>
               <button
                 type="button"
                 onClick={() => setCreateMode('room')}
-                className="mt-3 rounded-lg bg-[#3B82F6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2563EB]"
+                className="mt-3 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
               >
                 Создать комнату
               </button>
             </div>
           ) : messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center max-w-md mx-auto text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#151A22] text-[#3B82F6]">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface text-accent">
                 {activeRoom.kind === 'voice' ? (
                   <Volume2 className="h-6 w-6" />
                 ) : (
                   <Lock className="h-6 w-6" />
                 )}
               </div>
-              <h2 className="mt-3 text-base font-semibold text-[#E8EDF4]">
+              <h2 className="mt-3 text-base font-semibold text-ink">
                 {activeRoom.name}
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#8B95A5]">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 {activeRoom.topic ||
                   'Сообщения в этой комнате шифруются локально ключом AES-GCM 256 и не покидают ваше устройство без прямого P2P-подключения.'}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setInspectorTab('p2p')}
-                  className="rounded-lg border border-white/[0.1] bg-[#151A22] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#1E2530]"
+                  onClick={() => void handleShareInvite(activeRoom)}
+                  className="rounded-lg border border-white/[0.1] bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover"
                 >
-                  Пригласить по P2P
+                  Пригласить по ссылке
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="rounded-lg border border-white/[0.1] bg-[#151A22] px-3 py-2 text-xs font-medium text-[#E8EDF4] hover:bg-[#1E2530]"
+                  className="rounded-lg border border-white/[0.1] bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover"
                 >
                   Отправить файл / IPFS
                 </button>
@@ -1458,14 +1593,14 @@ export default function App() {
                 return (
                   <div
                     key={msg.id}
-                    className={`group flex gap-3 rounded-lg px-2 py-1 hover:bg-white/[0.025] transition-colors ${
+                    className={`group flex gap-3 rounded-lg px-2 py-1 hover:bg-elevated transition-colors ${
                       grouped ? '' : 'mt-3 pt-1.5'
                     }`}
                   >
                     <div className="w-9 shrink-0">
                       {!grouped && (
                         <div
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold text-white"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold text-ink-strong"
                           style={{ backgroundColor: msg.senderColor || '#3B82F6' }}
                         >
                           {getInitials(msg.senderName)}
@@ -1476,10 +1611,10 @@ export default function App() {
                     <div className="min-w-0 flex-1">
                       {!grouped && (
                         <div className="flex items-baseline gap-2">
-                          <span className="text-sm font-semibold text-[#E8EDF4]">
+                          <span className="text-sm font-semibold text-ink">
                             {msg.senderName}
                           </span>
-                          <span className="font-mono text-[11px] text-[#6E798B] tabular-nums">
+                          <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
                             {formatTime(msg.timestamp)}
                           </span>
                           <button
@@ -1487,7 +1622,7 @@ export default function App() {
                             onClick={() =>
                               setRevealedCipherId((curr) => (curr === msg.id ? null : msg.id))
                             }
-                            className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 text-[10px] text-[#6E798B] hover:text-[#93C5FD] transition-opacity"
+                            className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 text-[10px] text-ink-subtle hover:text-accent-soft transition-opacity"
                             title="Показать реальный шифртекст AES-GCM-256 в локальной базе"
                           >
                             <Lock className="h-3 w-3" />
@@ -1499,10 +1634,10 @@ export default function App() {
                       <p
                         className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${
                           msg.decryptError
-                            ? 'text-[#FCA5A5]'
+                            ? 'text-danger-soft'
                             : msg.system
-                              ? 'text-[#A6B2C3]'
-                              : 'text-[#DCE3EE]'
+                              ? 'text-ink-muted'
+                              : 'text-ink'
                         }`}
                       >
                         {msg.text}
@@ -1518,8 +1653,8 @@ export default function App() {
                       )}
 
                       {showCipher && (
-                        <div className="mt-1.5 rounded-lg border border-[#22C55E]/25 bg-[#0B0E13] p-2.5 font-mono text-[10px] text-[#86EFAC] break-all">
-                          <div className="text-[#6E798B] mb-1">
+                        <div className="mt-1.5 rounded-lg border border-live/25 bg-rail p-2.5 font-mono text-[10px] text-live-soft break-all">
+                          <div className="text-ink-subtle mb-1">
                             {msg.encrypted.algorithm} · IV: {msg.encrypted.iv} · Ключ: {msg.encrypted.keyFingerprint}
                           </div>
                           {msg.encrypted.ciphertext}
@@ -1536,16 +1671,16 @@ export default function App() {
 
         {/* Toast */}
         {toast && (
-          <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-white/[0.12] bg-[#171D27] px-4 py-2 text-xs text-[#E8EDF4] shadow-xl">
+          <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 max-w-[calc(100vw-2rem)] rounded-xl border border-line-strong bg-surface px-4 py-2 text-center text-xs text-ink shadow-xl md:bottom-20">
             {toast}
           </div>
         )}
 
         {/* Composer */}
         {activeRoom && (
-          <div className="shrink-0 border-t border-white/[0.06] px-4 sm:px-6 py-3">
+          <div className="safe-bottom shrink-0 border-t border-line px-3 sm:px-6 py-2.5 sm:py-3">
             <div className="mx-auto max-w-3xl">
-              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#6E798B]">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] text-ink-subtle">
                 <div className="flex items-center gap-2">
                   <span>Передача файлов:</span>
                   <button
@@ -1553,11 +1688,11 @@ export default function App() {
                     onClick={() => setUploadMode('p2p')}
                     className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
                       uploadMode === 'p2p'
-                        ? 'bg-[#1D2532] text-[#E8EDF4]'
-                        : 'hover:text-[#D1D8E2]'
+                        ? 'bg-surface-hover text-ink'
+                        : 'hover:text-ink'
                     }`}
                   >
-                    <Lock className="h-3 w-3 text-[#22C55E]" />
+                    <Lock className="h-3 w-3 text-live" />
                     <span>P2P E2EE</span>
                   </button>
                   <button
@@ -1565,11 +1700,11 @@ export default function App() {
                     onClick={() => setUploadMode('ipfs')}
                     className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
                       uploadMode === 'ipfs'
-                        ? 'bg-[#1D2532] text-[#E8EDF4]'
-                        : 'hover:text-[#D1D8E2]'
+                        ? 'bg-surface-hover text-ink'
+                        : 'hover:text-ink'
                     }`}
                   >
-                    <Globe className="h-3 w-3 text-[#3B82F6]" />
+                    <Globe className="h-3 w-3 text-accent" />
                     <span>IPFS CIDv1</span>
                   </button>
                 </div>
@@ -1579,7 +1714,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setConfirmClearChat(true)}
-                      className="inline-flex items-center gap-1 hover:text-[#FCA5A5] transition-colors"
+                      className="inline-flex items-center gap-1 hover:text-danger-soft transition-colors"
                       title="Очистить историю этой комнаты"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -1590,21 +1725,21 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => void handleClearCurrentChat()}
-                        className="text-[#FCA5A5] hover:underline"
+                        className="text-danger-soft hover:underline"
                       >
                         Очистить чат
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteCurrentRoom()}
-                        className="text-[#EF4444] hover:underline"
+                        className="text-danger hover:underline"
                       >
                         Удалить комнату
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmClearChat(false)}
-                        className="text-[#8B95A5] hover:text-white"
+                        className="text-ink-muted hover:text-ink-strong"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1613,11 +1748,11 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-end gap-2 rounded-xl border border-white/[0.08] bg-[#171C24] px-2.5 py-2 focus-within:border-[#3B82F6]/60 transition-colors">
+              <div className="flex items-end gap-2 rounded-xl border border-line bg-surface px-2.5 py-2 focus-within:border-accent/60 transition-colors">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#8B95A5] hover:bg-white/[0.06] hover:text-white transition-colors"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-elevated hover:text-ink-strong transition-colors"
                   title="Прикрепить файл"
                 >
                   <Paperclip className="h-4 w-4" />
@@ -1644,14 +1779,14 @@ export default function App() {
                     }
                   }}
                   placeholder={`Сообщение в «${activeRoom.name}»…`}
-                  className="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-sm text-[#E8EDF4] placeholder:text-[#5E6877] focus:outline-none"
+                  className="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-base leading-snug text-ink placeholder:text-ink-subtle focus:outline-none sm:text-sm"
                 />
 
                 <button
                   type="button"
                   disabled={!composerText.trim()}
                   onClick={() => void sendTextOrCidMessage(composerText)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#3B82F6] text-white hover:bg-[#2563EB] disabled:opacity-35 disabled:hover:bg-[#3B82F6] transition-colors"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent text-white hover:bg-accent-hover disabled:opacity-35 disabled:hover:bg-accent transition-colors"
                   title="Отправить (Enter)"
                 >
                   <Send className="h-4 w-4" />
@@ -1660,11 +1795,50 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* Bottom navigation — navigation only; room actions stay in the header */}
+        <nav className="safe-bottom absolute inset-x-0 bottom-0 z-20 flex items-stretch border-t border-line bg-rail/95 backdrop-blur md:hidden">
+          {[
+            {
+              key: 'rooms',
+              label: 'Комнаты',
+              icon: Hash,
+              active: navOpen,
+              onClick: () => setNavOpen(true),
+            },
+            {
+              key: 'panel',
+              label: 'Панель',
+              icon: LayoutPanelLeft,
+              active: inspectorTab !== null,
+              onClick: () => setInspectorTab((prev) => (prev ? null : 'p2p')),
+            },
+            {
+              key: 'settings',
+              label: 'Настройки',
+              icon: Settings,
+              active: settingsOpen !== null,
+              onClick: () => setSettingsOpen('audio'),
+            },
+          ].map(({ key, label, icon: Icon, active, onClick }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={onClick}
+              className={`flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                active ? 'text-accent-soft' : 'text-ink-muted'
+              }`}
+            >
+              <Icon className="h-[18px] w-[18px]" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
       </main>
 
       {/* Column 4: Optional Right Inspector */}
       {activeRoom && inspectorTab && (
-        <div className="hidden lg:flex h-full">
+        <div className="hidden xl:flex h-full">
           <Suspense fallback={null}>
           <RightInspector
             tab={inspectorTab}
@@ -1689,7 +1863,7 @@ export default function App() {
       {/* Mobile Inspector Overlay */}
       {activeRoom && inspectorTab && (
         <div
-          className="fixed inset-0 z-40 flex justify-end bg-black/60 lg:hidden"
+          className="fixed inset-0 z-40 flex justify-end bg-scrim xl:hidden"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setInspectorTab(null);
           }}

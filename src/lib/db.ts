@@ -12,6 +12,7 @@ import {
   generateIdentityKeyPair,
   generateShortId,
 } from './crypto';
+import { makeRoomCode } from './invite';
 
 const DB_NAME = 'volna_local_db';
 const DB_VERSION = 1;
@@ -121,6 +122,8 @@ export async function loadSettings(): Promise<AppSettings> {
       : DEFAULT_SETTINGS.iceServers,
     signalServerUrl: stored.signalServerUrl ?? DEFAULT_SETTINGS.signalServerUrl,
     updates: { ...DEFAULT_SETTINGS.updates, ...(stored.updates || {}) },
+    backup: { ...DEFAULT_SETTINGS.backup, ...(stored.backup || {}) },
+    appearance: { ...DEFAULT_SETTINGS.appearance, ...(stored.appearance || {}) },
   };
 }
 
@@ -232,6 +235,42 @@ export async function clearRoomMessages(roomId: string): Promise<void> {
   await txDone(tx);
 }
 
+/**
+ * File System Access handle for automatic backups. Handles are structured
+ * cloneable, so IndexedDB can keep the user's granted file between sessions.
+ */
+export async function saveBackupFileHandle(handle: unknown): Promise<void> {
+  const db = await openDB();
+  const tx = db.transaction('kv', 'readwrite');
+  tx.objectStore('kv').put(handle, 'backupFileHandle');
+  await txDone(tx);
+}
+
+export async function getBackupFileHandle(): Promise<unknown> {
+  const db = await openDB();
+  const tx = db.transaction('kv', 'readonly');
+  return reqToPromise(tx.objectStore('kv').get('backupFileHandle'));
+}
+
+export async function deleteBackupFileHandle(): Promise<void> {
+  const db = await openDB();
+  const tx = db.transaction('kv', 'readwrite');
+  tx.objectStore('kv').delete('backupFileHandle');
+  await txDone(tx);
+}
+
+/**
+ * Drops cached messages and file blobs while keeping the identity, keys, rooms
+ * and settings intact — the "clear cache" action in settings.
+ */
+export async function clearMessageCache(): Promise<void> {
+  const db = await openDB();
+  const tx = db.transaction(['messages', 'files'], 'readwrite');
+  tx.objectStore('messages').clear();
+  tx.objectStore('files').clear();
+  await txDone(tx);
+}
+
 export async function saveFileBlob(entry: {
   fileId: string;
   roomId: string;
@@ -304,7 +343,9 @@ export async function exportLocalBackup(): Promise<string> {
       format: 'volna-local-backup-v1',
       exportedAt: Date.now(),
       profile,
-      settings,
+      // A fresh install may not have persisted settings yet; the backup should
+      // still carry a complete, restorable configuration.
+      settings: settings ?? DEFAULT_SETTINGS,
       groups,
       rooms,
       messages,
@@ -378,7 +419,7 @@ export async function ensureInitialWorkspace(profile: UserProfile): Promise<{
     await saveGroup(group);
     groups = [group];
 
-    const generalSignalCode = `${group.inviteCode}-gen`;
+    const generalSignalCode = makeRoomCode();
     const generalKeys = await deriveRoomKeyFromSignalCode(generalSignalCode);
     const generalRoom: Room = {
       id: generateShortId('room', 8),
@@ -394,7 +435,7 @@ export async function ensureInitialWorkspace(profile: UserProfile): Promise<{
       unreadCount: 0,
     };
 
-    const voiceSignalCode = `${group.inviteCode}-vc`;
+    const voiceSignalCode = makeRoomCode();
     const voiceKeys = await deriveRoomKeyFromSignalCode(voiceSignalCode);
     const voiceRoom: Room = {
       id: generateShortId('room', 8),
