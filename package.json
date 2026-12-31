@@ -1,7 +1,7 @@
 {
   "name": "gamers-speak",
   "private": true,
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Gamers Speak (GS) — приватный P2P-голос и чат с E2EE",
   "type": "module",
   "scripts": {
